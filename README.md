@@ -5,24 +5,31 @@ Your data stays on your phone (the internet is used only to check GitHub for upd
 
 ## Features
 
-1. **Notes** — write or speak a note (voice input built in), stored locally
-2. **Tasks & Habits** — to-dos with reminders, plus habit streaks, in one screen
-3. **Expense Tracker** — income and expenses by category, monthly summary
-4. **EMI / GST / Discount / Percentage Calculator**
-5. **Timer / Stopwatch**
-6. **Password Wallet** — Android Autofill service with auto-save and auto-fill,
-   AES-256-GCM encrypted (Android KeyStore), unlocked with fingerprint/PIN
-7. **Bill / Birthday Reminder** — monthly/yearly recurring notifications
-8. **Level** — sensor bubble level
-9. **Ruler** — on-screen cm/inch scale
-10. **Speedometer** — GPS speed, max speed, distance
-11. **Secure Notes** — encrypted notes behind fingerprint/PIN
-12. **Voice Recording** — record, play back, delete
-13. **Screen Recording** — MediaProjection based, with playback
+1. **Notes** — search, pin, archive, colours, labels, checklists, trash,
+   templates and voice input (English/Hindi)
+2. **Tasks & Habits** — priorities, repeats, subtasks, reminder actions,
+   flexible/measurable habits, streak freeze and stats
+3. **Expense Tracker** — Cash/Bank/UPI accounts, transfers, budgets,
+   recurring entries, reports/charts, custom categories, CSV export/import
+4. **EMI / GST / Discount / Percentage Calculator** — amortisation schedule,
+   prepayment, GST split, double discount, history, loan compare, solve-for
+5. **Timer / Stopwatch** — background alarm, presets, Pomodoro, laps
+6. **Password Wallet** — Android Autofill auto-save/auto-fill, AES-256-GCM
+   encrypted, auto-lock, screenshot block, generator, TOTP/2FA, vault health
+7. **Bill / Birthday Reminder** — amounts, paid history, EMI installments,
+   advance reminders, birthday age
+8. **Level** — calibrated bubble level, flat/edge modes
+9. **Ruler** — credit-card calibrated on-screen scale with caliper markers
+10. **Speedometer** — GPS gauge, average/trip, overspeed alert, HUD mode
+11. **Secure Notes** — encrypted notes with search, tags, trash, version history
+12. **Voice Recording** — pause/resume, waveform, quality presets, bookmarks
+13. **Screen Recording** — microphone + internal audio mixed, volume controls,
+    quality presets, countdown, pause/resume
 
-Plus: Settings with in-app update check (GitHub releases), light/dark/system
-theme, backup export/import (vault and secure notes stay encrypted in backups),
-permissions guide, app lock, favourite-tool pinning and home-screen shortcuts.
+Plus: category colours, Material You/preset accents, AMOLED theme, Today
+summary home, quick-add, settings search and setup checklist, in-app update
+check (GitHub releases), encrypted backups, app lock, favourite pinning and
+home-screen widgets (Today, Quick Note, Expense, Timer).
 
 ## Build
 

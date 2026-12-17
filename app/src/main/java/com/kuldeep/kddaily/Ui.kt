@@ -22,7 +22,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.text.InputType
 import android.util.Base64
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -36,6 +39,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import javax.crypto.Cipher
@@ -46,14 +50,35 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * KD Daily design system — Material 3 inspired, programmatic (zero dependencies).
  *
- * Palette: indigo primary + teal secondary on neutral surfaces, light and dark.
- * Type scale: display 32 / headline 24 / title 20-17 / body 15 / label 13-12.
- * Spacing: 8dp grid (4/8/12/16/24). Shape: cards 16dp, buttons full-round,
- * inputs 12dp, chips full-round.
+ * Colour roles (primary/onPrimary, containers, surfaces) come from one of:
+ *  - a preset accent (Indigo default, Teal, Blue, Green, Orange, Rose, Purple, Red),
+ *    tonal variants derived from the seed colour, or
+ *  - Material You dynamic colour on Android 12+ (system tonal palettes, no library),
+ *    when Settings > Colour source = Wallpaper.
+ * Theme mode: System / Light / Dark, plus an AMOLED pure-black option for dark.
+ * Category colours tint only the icon chip on tool cards, never the whole card.
+ * Type scale: 28/22/16/14/12sp. Spacing: 4/8dp grid. Shape: cards 16dp,
+ * buttons full-round, inputs 12dp, chips full-round.
+ *
+ * Preference keys (SharedPreferences "kd"):
+ *  theme_mode ("system"|"light"|"dark"; legacy key "theme" read as fallback and
+ *  kept in sync on write), amoled (Boolean), accent (preset id),
+ *  colour_source ("wallpaper"|"preset"), category_colours (Boolean).
  */
 object Theme {
+    fun prefs(ctx: Context) = ctx.getSharedPreferences("kd", Context.MODE_PRIVATE)
+
+    /** "system" | "light" | "dark". Reads theme_mode, falls back to legacy "theme". */
+    fun themeMode(ctx: Context): String =
+        prefs(ctx).getString("theme_mode", null) ?: prefs(ctx).getString("theme", "system") ?: "system"
+
+    fun setThemeMode(ctx: Context, mode: String) {
+        // Write both keys so older builds / other screens reading "theme" stay in sync.
+        prefs(ctx).edit().putString("theme_mode", mode).putString("theme", mode).apply()
+    }
+
     fun night(ctx: Context): Boolean {
-        when (ctx.getSharedPreferences("kd", Context.MODE_PRIVATE).getString("theme", "system")) {
+        when (themeMode(ctx)) {
             "dark" -> return true
             "light" -> return false
         }
@@ -61,32 +86,224 @@ object Theme {
             Configuration.UI_MODE_NIGHT_YES
     }
 
+    fun amoled(ctx: Context): Boolean = night(ctx) && prefs(ctx).getBoolean("amoled", false)
+    fun accentId(ctx: Context): String = prefs(ctx).getString("accent", "indigo") ?: "indigo"
+    fun colourSource(ctx: Context): String =
+        prefs(ctx).getString("colour_source", "preset") ?: "preset"
+    fun dynamicColour(ctx: Context): Boolean =
+        colourSource(ctx) == "wallpaper" && Build.VERSION.SDK_INT >= 31
+    fun categoryColours(ctx: Context): Boolean =
+        prefs(ctx).getBoolean("category_colours", true)
+
     private fun c(hex: String) = Color.parseColor(hex)
 
-    fun bg(ctx: Context) = if (night(ctx)) c("#111118") else c("#F6F6FA")
-    fun card(ctx: Context) = if (night(ctx)) c("#1D1D27") else Color.WHITE
-    fun surfaceVariant(ctx: Context) = if (night(ctx)) c("#282836") else c("#ECEAF6")
-    fun text(ctx: Context) = if (night(ctx)) c("#F2F0FA") else c("#1B1B22")
-    fun sub(ctx: Context) = if (night(ctx)) c("#B3B1C6") else c("#5E5C70")
-    fun outline(ctx: Context) = if (night(ctx)) c("#38384A") else c("#DDDAEC")
-    fun primary(ctx: Context) = if (night(ctx)) c("#C6BEFF") else c("#5546C8")
-    fun onPrimary(ctx: Context) = if (night(ctx)) c("#2A1E6E") else Color.WHITE
-    fun primaryContainer(ctx: Context) = if (night(ctx)) c("#332A6B") else c("#E7E3FF")
-    fun onPrimaryContainer(ctx: Context) = if (night(ctx)) c("#E7E3FF") else c("#2A1E6E")
-    fun secondary(ctx: Context) = if (night(ctx)) c("#7AD8C6") else c("#0B7A66")
-    fun onSecondary(ctx: Context) = if (night(ctx)) c("#00382F") else Color.WHITE
-    fun secondaryContainer(ctx: Context) = if (night(ctx)) c("#12473E") else c("#C9F2E8")
-    fun onSecondaryContainer(ctx: Context) = if (night(ctx)) c("#C9F2E8") else c("#063A31")
+    // ---- Tonal derivation from a seed colour (HSL lightness steps, M3-like) ----
+    internal fun tone(seed: Int, lightness: Float, satScale: Float = 1f): Int {
+        val r = Color.red(seed) / 255f; val g = Color.green(seed) / 255f; val b = Color.blue(seed) / 255f
+        val max = maxOf(r, g, b); val min = minOf(r, g, b)
+        val l = (max + min) / 2f
+        var h = 0f; var sat = 0f
+        if (max != min) {
+            val d = max - min
+            sat = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+            h = when (max) {
+                r -> ((g - b) / d + if (g < b) 6f else 0f) / 6f
+                g -> ((b - r) / d + 2f) / 6f
+                else -> ((r - g) / d + 4f) / 6f
+            }
+        }
+        sat = (sat * satScale).coerceIn(0f, 1f)
+        val nl = lightness.coerceIn(0f, 1f)
+        fun hue2rgb(p: Float, q: Float, t0: Float): Float {
+            var t = t0
+            if (t < 0f) t += 1f; if (t > 1f) t -= 1f
+            return when {
+                t < 1f / 6f -> p + (q - p) * 6f * t
+                t < 1f / 2f -> q
+                t < 2f / 3f -> p + (q - p) * (2f / 3f - t) * 6f
+                else -> p
+            }
+        }
+        val (nr, ng, nb) = if (sat == 0f) Triple(nl, nl, nl) else {
+            val q = if (nl < 0.5f) nl * (1f + sat) else nl + sat - nl * sat
+            val pp = 2f * nl - q
+            Triple(hue2rgb(pp, q, h + 1f / 3f), hue2rgb(pp, q, h), hue2rgb(pp, q, h - 1f / 3f))
+        }
+        return Color.rgb((nr * 255).toInt(), (ng * 255).toInt(), (nb * 255).toInt())
+    }
+
+    internal fun shiftHue(seed: Int, degrees: Float): Int {
+        val hsv = FloatArray(3); Color.colorToHSV(seed, hsv)
+        hsv[0] = (hsv[0] + degrees + 360f) % 360f
+        return Color.HSVToColor(hsv)
+    }
+
+    /** Preset accents: id -> (display name, seed colour). */
+    val presets: List<Triple<String, String, Int>> = listOf(
+        Triple("indigo", "Indigo", c("#5546C8")),
+        Triple("teal", "Teal", c("#0B7A66")),
+        Triple("blue", "Blue", c("#1565C0")),
+        Triple("green", "Green", c("#2E7D32")),
+        Triple("orange", "Orange", c("#D84315")),
+        Triple("rose", "Rose", c("#C2185B")),
+        Triple("purple", "Purple", c("#7B1FA2")),
+        Triple("red", "Red", c("#C62828"))
+    )
+    fun presetSeed(ctx: Context): Int =
+        presets.firstOrNull { it.first == accentId(ctx) }?.third ?: presets[0].third
+    fun presetName(ctx: Context): String =
+        presets.firstOrNull { it.first == accentId(ctx) }?.second ?: "Indigo"
+
+    // ---- Dynamic colour (Android 12+ system tonal palettes) ----
+    private fun sys(ctx: Context, resId: Int): Int? = try {
+        if (Build.VERSION.SDK_INT >= 31) ctx.resources.getColor(resId, ctx.theme) else null
+    } catch (e: Exception) { null }
+
+    private fun dyn(ctx: Context, lightRes: Int, darkRes: Int): Int? =
+        if (!dynamicColour(ctx)) null else sys(ctx, if (night(ctx)) darkRes else lightRes)
+
+    // ---- Surfaces ----
+    fun bg(ctx: Context): Int {
+        if (amoled(ctx)) return Color.BLACK
+        dyn(ctx, android.R.color.system_neutral1_50, android.R.color.system_neutral1_900)
+            ?.let { return it }
+        return if (night(ctx)) c("#111118") else c("#F6F6FA")
+    }
+    fun card(ctx: Context): Int {
+        if (amoled(ctx)) return c("#0D0D12")
+        dyn(ctx, android.R.color.system_neutral1_10, android.R.color.system_neutral1_800)
+            ?.let { return it }
+        return if (night(ctx)) c("#1D1D27") else Color.WHITE
+    }
+    fun surfaceVariant(ctx: Context): Int {
+        if (amoled(ctx)) return c("#1A1A22")
+        dyn(ctx, android.R.color.system_neutral2_100, android.R.color.system_neutral2_700)
+            ?.let { return it }
+        return if (night(ctx)) c("#282836") else c("#ECEAF6")
+    }
+    fun text(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_neutral1_900, android.R.color.system_neutral1_100)
+            ?.let { return it }
+        return if (night(ctx)) c("#F2F0FA") else c("#1B1B22")
+    }
+    fun sub(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_neutral2_700, android.R.color.system_neutral2_200)
+            ?.let { return it }
+        return if (night(ctx)) c("#B3B1C6") else c("#5E5C70")
+    }
+    fun outline(ctx: Context): Int {
+        if (amoled(ctx)) return c("#2A2A36")
+        dyn(ctx, android.R.color.system_neutral2_200, android.R.color.system_neutral2_600)
+            ?.let { return it }
+        return if (night(ctx)) c("#38384A") else c("#DDDAEC")
+    }
+
+    // ---- Primary / secondary roles ----
+    fun primary(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent1_600, android.R.color.system_accent1_200)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#C6BEFF") else c("#5546C8")
+        val seed = presetSeed(ctx)
+        return if (night(ctx)) tone(seed, 0.80f, 0.85f) else tone(seed, 0.40f)
+    }
+    fun onPrimary(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent1_0, android.R.color.system_accent1_800)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#2A1E6E") else Color.WHITE
+        return if (night(ctx)) tone(presetSeed(ctx), 0.20f) else Color.WHITE
+    }
+    fun primaryContainer(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent1_100, android.R.color.system_accent1_700)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#332A6B") else c("#E7E3FF")
+        val seed = presetSeed(ctx)
+        return if (night(ctx)) tone(seed, 0.30f, 0.8f) else tone(seed, 0.90f, 0.85f)
+    }
+    fun onPrimaryContainer(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent1_900, android.R.color.system_accent1_100)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#E7E3FF") else c("#2A1E6E")
+        val seed = presetSeed(ctx)
+        return if (night(ctx)) tone(seed, 0.90f, 0.85f) else tone(seed, 0.22f)
+    }
+    fun secondary(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent2_600, android.R.color.system_accent2_200)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#7AD8C6") else c("#0B7A66")
+        val seed = shiftHue(presetSeed(ctx), 55f)
+        return if (night(ctx)) tone(seed, 0.78f, 0.7f) else tone(seed, 0.36f, 0.85f)
+    }
+    fun onSecondary(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent2_0, android.R.color.system_accent2_800)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#00382F") else Color.WHITE
+        return if (night(ctx)) tone(shiftHue(presetSeed(ctx), 55f), 0.18f) else Color.WHITE
+    }
+    fun secondaryContainer(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent2_100, android.R.color.system_accent2_700)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#12473E") else c("#C9F2E8")
+        val seed = shiftHue(presetSeed(ctx), 55f)
+        return if (night(ctx)) tone(seed, 0.28f, 0.65f) else tone(seed, 0.90f, 0.7f)
+    }
+    fun onSecondaryContainer(ctx: Context): Int {
+        dyn(ctx, android.R.color.system_accent2_900, android.R.color.system_accent2_100)
+            ?.let { return it }
+        if (accentId(ctx) == "indigo") return if (night(ctx)) c("#C9F2E8") else c("#063A31")
+        val seed = shiftHue(presetSeed(ctx), 55f)
+        return if (night(ctx)) tone(seed, 0.90f, 0.7f) else tone(seed, 0.20f)
+    }
     fun error(ctx: Context) = if (night(ctx)) c("#FFB4AB") else c("#B3261E")
     fun onError(ctx: Context) = if (night(ctx)) c("#690005") else Color.WHITE
     fun errorContainer(ctx: Context) = if (night(ctx)) c("#5C1A16") else c("#F9DEDC")
     fun onErrorContainer(ctx: Context) = if (night(ctx)) c("#F9DEDC") else c("#5C1A16")
+
+    // ---- Category colours (icon-chip container only) ----
+    private fun categorySeed(category: String): Int = when (category) {
+        "Productivity" -> c("#1565C0")   // blue
+        "Money" -> c("#2E7D32")          // green
+        "Security" -> c("#6A3EC9")       // violet
+        "Tools" -> c("#E65100")          // orange
+        "Recording" -> c("#C62828")      // red
+        else -> c("#5546C8")
+    }
+    /** Strong category colour (icons, chart series, dots). */
+    fun categoryColor(ctx: Context, category: String): Int {
+        if (!categoryColours(ctx)) return primary(ctx)
+        val seed = categorySeed(category)
+        return if (night(ctx)) tone(seed, 0.78f, 0.85f) else tone(seed, 0.40f)
+    }
+    fun categoryContainer(ctx: Context, category: String): Int {
+        if (!categoryColours(ctx)) return primaryContainer(ctx)
+        val seed = categorySeed(category)
+        return if (night(ctx)) tone(seed, 0.27f, 0.75f) else tone(seed, 0.92f, 0.8f)
+    }
+    fun onCategoryContainer(ctx: Context, category: String): Int {
+        if (!categoryColours(ctx)) return onPrimaryContainer(ctx)
+        val seed = categorySeed(category)
+        return if (night(ctx)) tone(seed, 0.87f, 0.85f) else tone(seed, 0.30f)
+    }
 
     // Fixed brand colours (icon artwork, accents that must not flip with theme).
     val accent: Int = c("#5546C8")
     val accent2: Int = c("#0B7A66")
     val danger: Int = c("#B3261E")
     val amber: Int = c("#F2A93B")
+
+    // Design tokens: shape + spacing (dp) and type scale (sp).
+    const val radiusCard = 16
+    const val radiusInput = 12
+    const val radiusChip = 16
+    const val spaceXs = 4
+    const val spaceSm = 8
+    const val spaceMd = 16
+    const val spaceLg = 24
+    const val typeDisplay = 28f
+    const val typeHeadline = 22f
+    const val typeTitle = 16f
+    const val typeBody = 14f
+    const val typeLabel = 12f
+    const val minTouch = 48
 }
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -119,6 +336,10 @@ fun Activity.applySystemBars() {
  */
 fun Activity.screen(title: String, subtitle: String? = null, showBack: Boolean = true): LinearLayout {
     applySystemBars()
+    if (animationsEnabled(this)) {
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
     val root = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setBackgroundColor(Theme.bg(this@screen))
@@ -154,6 +375,7 @@ fun Activity.screen(title: String, subtitle: String? = null, showBack: Boolean =
     scroll.addView(body)
     root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     setContentView(root)
+    body.animateIn()
     return body
 }
 
@@ -214,7 +436,7 @@ fun Context.btn(text: String, color: Int = Theme.accent, onClick: () -> Unit): B
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = dp(4); bottomMargin = dp(12)
         }
-        setOnClickListener { onClick() }
+        setOnClickListener { hapticTap(); onClick() }
     }
 }
 
@@ -230,12 +452,12 @@ fun Context.smallBtn(text: String, color: Int = Theme.accent, onClick: () -> Uni
         isAllCaps = false
         background = ripple(rounded(bgColor, dp(20).toFloat()), Color.argb(40, 128, 128, 160))
         elevation = 0f; stateListAnimator = null
-        minHeight = dp(44); minimumHeight = dp(44)
+        minHeight = dp(48); minimumHeight = dp(48)
         setPadding(dp(16), dp(8), dp(16), dp(8))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
             rightMargin = dp(8); topMargin = dp(8)
         }
-        setOnClickListener { onClick() }
+        setOnClickListener { hapticTap(); onClick() }
     }
 }
 
@@ -252,12 +474,12 @@ fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): Button =
             Theme.outline(this@chip), dp(1)), Color.argb(40, 128, 128, 160))
     }
     elevation = 0f; stateListAnimator = null
-    minHeight = dp(38); minimumHeight = dp(38)
-    setPadding(dp(14), dp(7), dp(14), dp(7))
+    minHeight = dp(48); minimumHeight = dp(48)
+    setPadding(dp(14), dp(10), dp(14), dp(10))
     layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
         rightMargin = dp(8); bottomMargin = dp(8)
     }
-    setOnClickListener { onClick() }
+    setOnClickListener { hapticTap(); onClick() }
 }
 
 /** Elevated card surface. */
@@ -369,7 +591,7 @@ fun Context.iconButton(icon: String, description: String, onClick: () -> Unit): 
         addView(IconView(this@iconButton, icon, Theme.text(this@iconButton)).apply {
             layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
         })
-        setOnClickListener { onClick() }
+        setOnClickListener { hapticTap(); onClick() }
     }
 
 /**
@@ -379,6 +601,7 @@ fun Context.iconButton(icon: String, description: String, onClick: () -> Unit): 
  * screen, settings, search, back, star, check, mic, play, stop, bell, shield.
  */
 class IconView(ctx: Context, private val name: String, color: Int) : View(ctx) {
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
         this.color = color
@@ -472,6 +695,36 @@ class IconView(ctx: Context, private val name: String, color: Int) : View(ctx) {
             "bell" -> { /* same as bill */ path { moveTo(x(6f), x(16.5f)); lineTo(x(6f), x(11f))
                     arcTo(RectF(x(6f), x(4f), x(18f), x(16f)), 180f, 180f); lineTo(x(18f), x(16.5f)) }
                 line(4.5f, 16.5f, 19.5f, 16.5f) }
+            "plus" -> { line(12f, 5f, 12f, 19f); line(5f, 12f, 19f, 12f) }
+            "close" -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
+            "chevron" -> moveLine(listOf(9f to 5f, 16f to 12f, 9f to 19f))
+            "download" -> { line(12f, 4f, 12f, 15f)
+                moveLine(listOf(7f to 10.5f, 12f to 15.5f, 17f to 10.5f))
+                line(5f, 20f, 19f, 20f) }
+            "upload" -> { line(12f, 15f, 12f, 4f)
+                moveLine(listOf(7f to 8.5f, 12f to 3.5f, 17f to 8.5f))
+                line(5f, 20f, 19f, 20f) }
+            "info" -> { circle(12f, 12f, 8.5f); circle(12f, 8.2f, 1.1f, filled = true)
+                line(12f, 11.5f, 12f, 16.5f) }
+            "palette" -> { circle(12f, 12f, 8.5f)
+                circle(8.5f, 9.5f, 1.2f, filled = true); circle(15.5f, 9.5f, 1.2f, filled = true)
+                circle(9f, 15.5f, 1.2f, filled = true)
+                path { moveTo(x(15f), x(16.5f)); arcTo(RectF(x(13f), x(14.5f), x(17f), x(18.5f)), 0f, 180f) } }
+            "home" -> { moveLine(listOf(4.5f to 11f, 12f to 4.5f, 19.5f to 11f))
+                path { moveTo(x(6.5f), x(9.5f)); lineTo(x(6.5f), x(20f)); lineTo(x(17.5f), x(20f))
+                    lineTo(x(17.5f), x(9.5f)) }
+                rect(10f, 14.5f, 14f, 20f, 1f) }
+            "trash" -> { line(4.5f, 6.5f, 19.5f, 6.5f)
+                path { moveTo(x(6.5f), x(6.5f)); lineTo(x(7.5f), x(20f)); lineTo(x(16.5f), x(20f))
+                    lineTo(x(17.5f), x(6.5f)) }
+                line(9.5f, 6.5f, 9.5f, 4f); line(14.5f, 6.5f, 14.5f, 4f); line(9.5f, 4f, 14.5f, 4f)
+                line(10f, 10f, 10.4f, 16.5f); line(14f, 10f, 13.6f, 16.5f) }
+            "edit" -> { moveLine(listOf(4.5f to 19.5f, 5.5f to 15f, 16f to 4.5f, 19.5f to 8f, 9f to 18.5f, 4.5f to 19.5f))
+                line(13.5f, 7f, 17f, 10.5f) }
+            "calendar" -> { rect(4f, 6f, 20f, 20f, 2f); line(4f, 10.5f, 20f, 10.5f)
+                line(8.5f, 3.5f, 8.5f, 8f); line(15.5f, 3.5f, 15.5f, 8f)
+                circle(12f, 15.5f, 1.2f, filled = true) }
+            "clock" -> { circle(12f, 12f, 8.5f); line(12f, 7.5f, 12f, 12f); line(12f, 12f, 15.5f, 14f) }
             else -> circle(12f, 12f, 7f)
         }
     }
@@ -571,5 +824,407 @@ object Remind {
             ctx, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         ctx.getSystemService(AlarmManager::class.java).cancel(pi)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Polish helpers: haptics, transitions, Canvas charts (no library needed).
+// Preference keys: "haptics" ("off"|"light"|"normal", default "light"),
+// "animations" (Boolean, default true; false = reduced motion).
+// ---------------------------------------------------------------------------
+
+fun animationsEnabled(ctx: Context): Boolean {
+    if (!Theme.prefs(ctx).getBoolean("animations", true)) return false
+    return try {
+        android.provider.Settings.Global.getFloat(
+            ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) != 0f
+    } catch (e: Exception) { true }
+}
+
+/** Gentle fade + slide-in (220ms). No-op when animations are reduced/off. */
+fun View.animateIn() {
+    if (!animationsEnabled(context)) return
+    alpha = 0f
+    translationY = context.dp(12).toFloat()
+    animate().alpha(1f).translationY(0f).setDuration(220)
+        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+}
+
+/** Start an activity with the standard fade transition (respects reduced motion). */
+fun Activity.startWithTransition(intent: Intent) {
+    startActivity(intent)
+    if (animationsEnabled(this)) {
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+}
+
+/** Light tap feedback for buttons/chips/toggles. Respects the "haptics" setting. */
+fun View.hapticTap() {
+    when (Theme.prefs(context).getString("haptics", "light")) {
+        "off" -> return
+        "normal" -> performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        else -> performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+}
+
+/** Stronger confirm feedback (tick done, delete confirmed). Respects "haptics". */
+fun Context.hapticConfirm() {
+    val mode = Theme.prefs(this).getString("haptics", "light")
+    if (mode == "off") return
+    try {
+        val vibrator = getSystemService(Vibrator::class.java) ?: return
+        if (mode == "normal") {
+            vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 30, 60, 30), -1))
+        } else {
+            vibrator.vibrate(VibrationEffect.createOneShot(18, 90))
+        }
+    } catch (e: Exception) { /* haptics are optional */ }
+}
+
+/** Indian digit grouping: ₹1,00,000. Whole rupees when there are no paise. */
+fun fmtMoney(v: Double): String {
+    val neg = v < 0
+    val abs = kotlin.math.abs(v)
+    val whole = abs.toLong()
+    val paise = Math.round((abs - whole) * 100).toInt()
+    val digits = whole.toString()
+    val grouped = if (digits.length <= 3) digits else {
+        val head = digits.dropLast(3); val tail = digits.takeLast(3)
+        val parts = mutableListOf<String>()
+        var rest = head
+        while (rest.length > 2) { parts.add(0, rest.takeLast(2)); rest = rest.dropLast(2) }
+        if (rest.isNotEmpty()) parts.add(0, rest)
+        (parts + tail).joinToString(",")
+    }
+    val base = "₹$grouped" + if (paise > 0) ".%02d".format(paise) else ""
+    return if (neg) "-$base" else base
+}
+
+/** One chart series entry. Colour defaults are filled in by the chart views. */
+data class ChartSlice(val label: String, val value: Float, val color: Int = 0)
+
+/** Default chart palette (category-style hues, readable in light and dark). */
+fun chartPalette(ctx: Context): List<Int> = listOf(
+    Theme.primary(ctx),
+    Theme.categoryColor(ctx, "Money"),
+    Theme.categoryColor(ctx, "Tools"),
+    Theme.categoryColor(ctx, "Recording"),
+    Theme.categoryColor(ctx, "Security"),
+    Theme.secondary(ctx),
+    Theme.amber,
+    Theme.sub(ctx)
+)
+
+private fun sliceColor(ctx: Context, slice: ChartSlice, index: Int): Int =
+    if (slice.color != 0) slice.color else chartPalette(ctx)[index % 8]
+
+/** Vertical bar chart drawn on Canvas. Labels under bars, value on top. */
+class BarChartView(ctx: Context, private val slices: List<ChartSlice>) : View(ctx) {
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; typeface = medium()
+    }
+    init {
+        contentDescription = slices.joinToString(", ") { "${it.label} ${it.value.toInt()}" }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (slices.isEmpty()) return
+        val max = slices.maxOf { it.value }.coerceAtLeast(1f)
+        val labelH = context.dp(20).toFloat()
+        val valueH = context.dp(18).toFloat()
+        val chartH = height - labelH - valueH
+        val slot = width.toFloat() / slices.size
+        val barW = minOf(slot * 0.55f, context.dp(44).toFloat())
+        textPaint.textSize = context.dp(11).toFloat()
+        slices.forEachIndexed { i, slice ->
+            val cx = slot * i + slot / 2f
+            val barH = (slice.value / max) * chartH
+            val top = valueH + (chartH - barH)
+            barPaint.color = sliceColor(context, slice, i)
+            canvas.drawRoundRect(
+                RectF(cx - barW / 2, top, cx + barW / 2, valueH + chartH),
+                context.dp(6).toFloat(), context.dp(6).toFloat(), barPaint
+            )
+            textPaint.color = Theme.text(context)
+            if (slice.value > 0) canvas.drawText(
+                if (slice.value % 1f == 0f) slice.value.toInt().toString()
+                else "%.1f".format(slice.value),
+                cx, top - context.dp(5), textPaint
+            )
+            textPaint.color = Theme.sub(context)
+            val label = if (slice.label.length > 9) slice.label.take(8) + "…" else slice.label
+            canvas.drawText(label, cx, height - context.dp(5).toFloat(), textPaint)
+        }
+    }
+}
+
+fun Context.barChart(slices: List<ChartSlice>, heightDp: Int = 180): BarChartView =
+    BarChartView(this, slices).apply {
+        layoutParams = LinearLayout.LayoutParams(-1, dp(heightDp)).apply {
+            topMargin = dp(8); bottomMargin = dp(8)
+        }
+    }
+
+/** Donut (pie) chart with centre text. Pair with a legend of labels + values. */
+class DonutChartView(
+    ctx: Context, private val slices: List<ChartSlice>, private val centerText: String = ""
+) : View(ctx) {
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.BUTT
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; typeface = bold()
+    }
+    init {
+        val total = slices.sumOf { it.value.toDouble() }
+        contentDescription = if (total <= 0) "No data" else slices.joinToString(", ") {
+            "${it.label} ${Math.round(it.value / total * 100)} percent"
+        }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val total = slices.sumOf { it.value.toDouble() }.toFloat()
+        val size = minOf(width, height).toFloat()
+        val stroke = size * 0.16f
+        arcPaint.strokeWidth = stroke
+        val inset = stroke / 2 + context.dp(4)
+        val rect = RectF(
+            width / 2f - size / 2 + inset, height / 2f - size / 2 + inset,
+            width / 2f + size / 2 - inset, height / 2f + size / 2 - inset
+        )
+        if (total <= 0f) {
+            arcPaint.color = Theme.surfaceVariant(context)
+            canvas.drawArc(rect, 0f, 360f, false, arcPaint)
+        } else {
+            var start = -90f
+            slices.forEachIndexed { i, slice ->
+                if (slice.value <= 0f) return@forEachIndexed
+                val sweep = slice.value / total * 360f
+                arcPaint.color = sliceColor(context, slice, i)
+                // 2-degree gap between slices when there is more than one.
+                val gap = if (slices.count { it.value > 0 } > 1) 2f else 0f
+                canvas.drawArc(rect, start + gap / 2, (sweep - gap).coerceAtLeast(1f), false, arcPaint)
+                start += sweep
+            }
+        }
+        if (centerText.isNotEmpty()) {
+            textPaint.color = Theme.text(context)
+            textPaint.textSize = size * 0.13f
+            val fm = textPaint.fontMetrics
+            canvas.drawText(centerText, width / 2f,
+                height / 2f - (fm.ascent + fm.descent) / 2, textPaint)
+        }
+    }
+}
+
+fun Context.donutChart(slices: List<ChartSlice>, centerText: String = "",
+                       sizeDp: Int = 190): DonutChartView =
+    DonutChartView(this, slices, centerText).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(8); bottomMargin = dp(8)
+        }
+    }
+
+/**
+ * Habit-style heatmap: one cell per day, 7 rows (weekdays), oldest first.
+ * [intensity] values 0 (none) .. 3 (strong). Colour defaults to primary.
+ */
+class HeatmapView(
+    ctx: Context, private val intensity: List<Int>, private val color: Int = 0
+) : View(ctx) {
+    private val cellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    init {
+        val done = intensity.count { it > 0 }
+        contentDescription = "$done of ${intensity.size} days done"
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val cols = (intensity.size + 6) / 7
+        val cell = context.dp(15)
+        val gap = context.dp(4)
+        val w = if (cols == 0) 0 else cols * cell + (cols - 1) * gap
+        val h = 7 * cell + 6 * gap
+        setMeasuredDimension(
+            resolveSize(w, widthSpec), resolveSize(h, heightSpec)
+        )
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val base = if (color != 0) color else Theme.primary(context)
+        val cell = context.dp(15).toFloat()
+        val gap = context.dp(4).toFloat()
+        val alphas = intArrayOf(0, 90, 170, 255)
+        intensity.forEachIndexed { i, level ->
+            val col = i / 7; val row = i % 7
+            val left = col * (cell + gap); val top = row * (cell + gap)
+            cellPaint.color = if (level <= 0) Theme.surfaceVariant(context)
+                else Color.argb(alphas[level.coerceIn(0, 3)],
+                    Color.red(base), Color.green(base), Color.blue(base))
+            canvas.drawRoundRect(
+                RectF(left, top, left + cell, top + cell),
+                context.dp(4).toFloat(), context.dp(4).toFloat(), cellPaint
+            )
+        }
+    }
+}
+
+fun Context.heatmap(intensity: List<Int>, color: Int = 0): HeatmapView =
+    HeatmapView(this, intensity, color).apply {
+        layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+            topMargin = dp(8); bottomMargin = dp(8)
+        }
+    }
+
+/** Circular progress ring with centre text (e.g. habit x/y, budget %). */
+class ProgressRingView(
+    ctx: Context, private val progress: Float, private val centerText: String = "",
+    private val color: Int = 0
+) : View(ctx) {
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; typeface = bold()
+    }
+    init {
+        contentDescription = centerText.ifEmpty { "${Math.round(progress * 100)} percent" }
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val size = minOf(width, height).toFloat()
+        val stroke = size * 0.11f
+        ringPaint.strokeWidth = stroke
+        val inset = stroke / 2 + context.dp(2)
+        val rect = RectF(
+            width / 2f - size / 2 + inset, height / 2f - size / 2 + inset,
+            width / 2f + size / 2 - inset, height / 2f + size / 2 - inset
+        )
+        ringPaint.color = Theme.surfaceVariant(context)
+        canvas.drawArc(rect, 0f, 360f, false, ringPaint)
+        if (progress > 0f) {
+            ringPaint.color = if (color != 0) color else Theme.primary(context)
+            canvas.drawArc(rect, -90f, progress.coerceIn(0f, 1f) * 360f, false, ringPaint)
+        }
+        if (centerText.isNotEmpty()) {
+            textPaint.color = Theme.text(context)
+            textPaint.textSize = size * 0.26f
+            val fm = textPaint.fontMetrics
+            canvas.drawText(centerText, width / 2f,
+                height / 2f - (fm.ascent + fm.descent) / 2, textPaint)
+        }
+    }
+}
+
+fun Context.progressRing(progress: Float, centerText: String = "",
+                         sizeDp: Int = 72, color: Int = 0): ProgressRingView =
+    ProgressRingView(this, progress, centerText, color).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
+// ---------------------------------------------------------------------------
+// Today summary data — shared by Home and the home-screen widgets.
+// Reads existing Store data only (todos / habits / bills / expenses);
+// never touches Password Wallet or Secure Notes.
+// ---------------------------------------------------------------------------
+object TodaySummary {
+    data class Summary(
+        val dueToday: Int,
+        val overdue: Int,
+        val openTasks: Int,
+        val habitsDone: Int,
+        val habitsTotal: Int,
+        val nextName: String?,
+        val nextAt: Long,
+        val nextIsBill: Boolean,
+        val spentToday: Double,
+        val incomeToday: Double
+    )
+
+    fun todayKey(cal: Calendar = Calendar.getInstance()): String =
+        "%04d-%02d-%02d".format(
+            cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+
+    fun startOfToday(): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private fun dueOf(t: org.json.JSONObject): Long =
+        t.optLong("dueAt", 0).takeIf { it > 0 } ?: t.optLong("remindAt", 0)
+
+    fun compute(ctx: Context): Summary {
+        val start = startOfToday()
+        val end = start + 24L * 60 * 60 * 1000
+        val now = System.currentTimeMillis()
+
+        val todos = Store.list(ctx, "todos")
+        val open = todos.filter { !it.optBoolean("done") }
+        val dueToday = open.count { dueOf(it) in start until end }
+        val overdue = open.count { val at = dueOf(it); at in 1 until start }
+
+        val today = todayKey()
+        val habits = Store.list(ctx, "habits")
+        val habitsDone = habits.count { h ->
+            val days = h.optJSONArray("days")
+            val ticked = days != null && (0 until days.length()).any { days.optString(it) == today }
+            val target = h.optDouble("target", 0.0)
+            val value = h.optJSONObject("values")?.optDouble(today, 0.0) ?: 0.0
+            ticked || (target > 0 && value >= target)
+        }
+
+        // Next bill/birthday, else next task reminder.
+        var nextName: String? = null
+        var nextAt = Long.MAX_VALUE
+        var nextIsBill = true
+        Store.list(ctx, "bills").forEach { b ->
+            if (b.optBoolean("finished")) return@forEach
+            val next = b.optLong("date")
+            if (next > now && next < nextAt) {
+                nextAt = next; nextName = b.optString("name"); nextIsBill = true
+            }
+        }
+        if (nextName == null) {
+            open.forEach { t ->
+                val at = dueOf(t)
+                if (at > now && at < nextAt) {
+                    nextAt = at; nextName = t.optString("title"); nextIsBill = false
+                }
+            }
+        }
+
+        var spent = 0.0; var income = 0.0
+        Store.list(ctx, "expenses").forEach { e ->
+            if (e.optLong("at") in start until end && e.optString("type") != "transfer") {
+                if (e.optBoolean("income") || e.optString("type") == "income") income += e.optDouble("amount")
+                else spent += e.optDouble("amount")
+            }
+        }
+
+        return Summary(
+            dueToday = dueToday, overdue = overdue, openTasks = open.size,
+            habitsDone = habitsDone, habitsTotal = habits.size,
+            nextName = nextName, nextAt = if (nextName == null) 0 else nextAt,
+            nextIsBill = nextIsBill, spentToday = spent, incomeToday = income
+        )
+    }
+
+    /** "Today 9:00 AM" / "Tomorrow" / "5 Jan" style label for the next reminder. */
+    fun whenLabel(at: Long): String {
+        if (at <= 0) return ""
+        val start = startOfToday()
+        val day = 24L * 60 * 60 * 1000
+        val time = java.text.SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(at))
+        return when {
+            at < start + day -> "Today $time"
+            at < start + 2 * day -> "Tomorrow $time"
+            else -> java.text.SimpleDateFormat("d MMM, h:mm a", Locale.ENGLISH).format(Date(at))
+        }
     }
 }
