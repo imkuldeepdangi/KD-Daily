@@ -1,0 +1,16 @@
+# Build outputs
+app/build/
+build/
+.gradle/
+local.properties
+
+# Signing - never commit these
+*.keystore
+*.jks
+keystore.properties
+signing/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store

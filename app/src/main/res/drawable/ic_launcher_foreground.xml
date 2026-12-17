@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  KD monogram kept well inside the adaptive-icon safe zone
+  (artwork spans x 40-68, y 38-70 on the 108 canvas, so launcher
+  masks never crop it).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- K stem -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,38 L46.5,38 L46.5,70 L40,70 Z" />
+    <!-- K upper arm -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M46.5,52.5 L59,38 L66.5,38 L51.5,54.5 L46.5,57 Z" />
+    <!-- K lower leg -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M51,55.5 L66.5,70 L58.5,70 L46.5,59 Z" />
+    <!-- Amber accent dot -->
+    <path android:fillColor="#F2A93B"
+        android:pathData="M64.5,63.5 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0" />
+</vector>

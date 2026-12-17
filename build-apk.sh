@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# KD Daily — Gradle-free APK build (aapt2 + kotlinc + d8 + apksigner).
+# The app has zero external dependencies, so this produces the same APK
+# as the Gradle build. Requires: JDK 17, Android SDK (platform 34,
+# build-tools 34), Kotlin compiler. Set JAVA_HOME / ANDROID_HOME /
+# KOTLINC_HOME if they are not on PATH.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+JAVA_HOME="${JAVA_HOME:-$HOME/workspace/android-toolchain/jdk}"
+ANDROID_HOME="${ANDROID_HOME:-$HOME/workspace/android-toolchain/sdk}"
+KOTLINC_HOME="${KOTLINC_HOME:-$HOME/workspace/android-toolchain/kotlinc}"
+export JAVA_HOME
+export PATH="$JAVA_HOME/bin:$PATH"
+BT="$ANDROID_HOME/build-tools/34.0.0"
+ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+OUT="app/build/manual"
+rm -rf "$OUT"
+mkdir -p "$OUT/gen" "$OUT/classes" "$OUT/dex"
+
+echo "== aapt2 compile + link =="
+"$BT/aapt2" compile --dir app/src/main/res -o "$OUT/res.zip"
+# aapt2 needs the package attribute; Gradle/AGP takes it from build.gradle,
+# so inject it into a temporary copy only.
+sed 's|<manifest xmlns:android|<manifest package="com.kuldeep.kddaily" xmlns:android|' \
+  app/src/main/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+"$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" \
+  --manifest "$OUT/AndroidManifest.xml" \
+  --java "$OUT/gen" \
+  --min-sdk-version 26 --target-sdk-version 34 \
+  --version-code 2 --version-name 1.1.0 \
+  "$OUT/res.zip"
+
+echo "== kotlinc =="
+"$KOTLINC_HOME/bin/kotlinc" \
+  -classpath "$ANDROID_JAR" \
+  -jvm-target 17 \
+  -d "$OUT/classes.jar" \
+  $(find app/src/main/java "$OUT/gen" -name '*.kt' -o -name '*.java')
+
+echo "== d8 =="
+"$BT/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" \
+  "$KOTLINC_HOME/lib/kotlin-stdlib.jar"
+
+echo "== package + align + sign (debug key) =="
+cd "$OUT"
+zip -q unsigned.apk -j dex/classes.dex
+"$BT/zipalign" -f 4 unsigned.apk aligned.apk
+# The debug keystore lives in signing/ (gitignored) so every test build is
+# signed with the same key and installs over the previous one.
+KEYSTORE="../../../signing/debug.keystore"
+mkdir -p "$(dirname "$KEYSTORE")"
+if [ ! -f "$KEYSTORE" ]; then
+  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
+    -storepass android -keypass android -alias androiddebugkey \
+    -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+fi
+"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
+  --key-pass pass:android --out KD-Daily-v1.1.0.apk aligned.apk
+"$BT/apksigner" verify --verbose KD-Daily-v1.1.0.apk | head -5
+ls -la KD-Daily-v1.1.0.apk
