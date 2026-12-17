@@ -24,7 +24,7 @@ class ExpenseActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("Expense Tracker", "Track income and spending")
+        body = screen("Expense Tracker")
         show()
     }
 
@@ -70,7 +70,7 @@ class ExpenseActivity : Activity() {
         val noteIn = input("Note, e.g. Groceries, Salary, Fuel")
         body.addView(amountIn); body.addView(noteIn)
 
-        val typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val typeRow = flowRow()
         body.addView(typeRow)
         val catWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(catWrap)
@@ -81,13 +81,11 @@ class ExpenseActivity : Activity() {
             typeRow.addView(chip("Income", isIncome) { isIncome = true; renderSelectors() })
             catWrap.removeAllViews()
             val cats = listOf("Food", "Travel", "Shopping", "Bills", "Health", "Salary", "Other")
-            var rowLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            cats.forEachIndexed { i, cat ->
-                if (i == 4) { catWrap.addView(rowLayout)
-                    rowLayout = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL } }
-                rowLayout.addView(chip(cat, category == cat) { category = cat; renderSelectors() })
+            val flow = flowRow()
+            cats.forEach { cat ->
+                flow.addView(chip(cat, category == cat) { category = cat; renderSelectors() })
             }
-            catWrap.addView(rowLayout)
+            catWrap.addView(flow)
         }
         renderSelectors()
 
@@ -106,7 +104,7 @@ class ExpenseActivity : Activity() {
 
         body.addView(sectionTitle("Recent entries"))
         if (items.isEmpty()) body.addView(emptyState("expense", "No entries yet",
-            "Add your first income or expense above."))
+            ""))
         items.take(100).forEach { e ->
             val c = card()
             val inc = e.optBoolean("income")
@@ -123,7 +121,7 @@ class ExpenseActivity : Activity() {
                 color = if (inc) Theme.secondary(this) else Theme.error(this)))
             c.addView(top)
             c.addView(label(fmtDay(e.optLong("at")), 12f, color = Theme.sub(this)))
-            c.addView(row(smallBtn("Delete", Theme.danger) {
+            c.addView(actionRow(smallBtn("Delete", Theme.danger) {
                 Store.saveList(this, "expenses",
                     Store.list(this, "expenses").filter { it.optLong("id") != e.optLong("id") })
                 show()
@@ -139,20 +137,20 @@ class CalcActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("EMI / GST Calculator", "Quick money calculations")
+        body = screen("EMI / GST Calculator")
         show()
     }
 
     private fun show() {
         body.removeAllViews()
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val modeRow = flowRow()
         listOf("EMI", "GST", "Discount", "Percentage").forEach { m ->
             modeRow.addView(chip(m, mode == m) { mode = m; show() })
         }
         body.addView(modeRow)
 
         val resultCard = tonalCard()
-        val result = label("Your result will appear here.", 16f,
+        val result = label("", 16f,
             color = Theme.onPrimaryContainer(this))
         resultCard.addView(result)
 

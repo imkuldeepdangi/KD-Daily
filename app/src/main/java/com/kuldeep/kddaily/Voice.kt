@@ -2,145 +2,99 @@ package com.kuldeep.kddaily
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.widget.LinearLayout
-import org.json.JSONObject
+import android.widget.TextView
 import java.io.File
 import java.util.Locale
 
-class VoiceNoteActivity : Activity() {
-    private lateinit var body: LinearLayout
-    private lateinit var statusLabel: android.widget.TextView
-    private var recognizer: SpeechRecognizer? = null
-    private var listening = false
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        body = screen("Voice Notes", "Speak and it becomes a note")
-        statusLabel = label("Tap the button and start speaking.", color = Theme.sub(this))
-        body.addView(statusLabel)
-        body.addView(btn("Start speaking") { startListening() })
-        showNotes()
-    }
-
-    private fun showNotes() {
-        // Remove old note cards (keep first 2 views: status + button)
-        while (body.childCount > 2) body.removeViewAt(2)
-        val notes = Store.list(this, "notes")
-        body.addView(sectionTitle("Your notes"))
-        if (notes.isEmpty()) body.addView(emptyState("voice", "No notes yet", "Your voice notes will appear here."))
-        notes.take(20).forEach { n ->
-            val c = card()
-            c.addView(label(n.optString("title"), 16f, bold = true))
-            if (n.optString("text").isNotEmpty()) c.addView(label(n.optString("text")))
-            c.addView(label(fmtDate(n.optLong("at")), 12f, color = Theme.sub(this)))
-            body.addView(c)
-        }
-    }
-
-    private fun startListening() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5)
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            toast("Speech recognition is not available on this phone")
-            return
-        }
-        if (listening) { recognizer?.stopListening(); return }
-        recognizer?.destroy()
-        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
-            setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    listening = true; statusLabel.text = "Listening... speak now"
-                }
-                override fun onResults(results: Bundle?) {
-                    listening = false
-                    val text = results
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
-                    if (text.isEmpty()) {
-                        statusLabel.text = "I did not hear anything. Please try again."
-                        return
-                    }
-                    val notes = Store.list(this@VoiceNoteActivity, "notes")
-                    notes.add(0, JSONObject().apply {
-                        put("id", System.currentTimeMillis())
-                        put("title", text.take(40))
-                        put("text", text)
-                        put("at", System.currentTimeMillis())
-                    })
-                    Store.saveList(this@VoiceNoteActivity, "notes", notes)
-                    statusLabel.text = "Note saved: $text"
-                    showNotes()
-                }
-                override fun onError(error: Int) {
-                    listening = false
-                    statusLabel.text = "Could not hear you (error $error). Try again. Some phones need an internet connection for this."
-                }
-                override fun onEndOfSpeech() { listening = false }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-        }
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-        }
-        recognizer?.startListening(intent)
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        recognizer?.destroy()
-    }
-}
-
+/**
+ * Voice Recording.
+ *
+ * v1.2.0 fix notes: the old version gave no feedback when anything failed —
+ * tapping Record before granting the microphone permission did nothing after
+ * the grant, a too-short/failed recording was deleted while still saying
+ * "saved", and Play failed silently on a bad file. Now: permission grant
+ * starts recording automatically, the recording is verified (real duration
+ * read back from the file) before it is listed, playback is a proper
+ * play/pause toggle with error messages, and every file shows its duration.
+ */
 class RecorderActivity : Activity() {
     private lateinit var body: LinearLayout
     private var recorder: MediaRecorder? = null
     private var currentFile: File? = null
     private var player: MediaPlayer? = null
+    private var playingFile: File? = null
     private var recording = false
+    private var recordStartedAt = 0L
+    private var timerLabel: TextView? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!recording) return
+            val sec = ((SystemClock.elapsedRealtime() - recordStartedAt) / 1000).toInt()
+            timerLabel?.text = "Recording  %d:%02d".format(sec / 60, sec % 60)
+            handler.postDelayed(this, 500)
+        }
+    }
 
-    private fun dir(): File = File(getExternalFilesDir(null), "recordings").apply { mkdirs() }
+    private fun dir(): File =
+        File(getExternalFilesDir(null) ?: filesDir, "recordings").apply { mkdirs() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("Voice Recording", "Record, play back, manage")
+        body = screen("Voice Recording")
         show()
+    }
+
+    private fun durationMs(f: File): Long = try {
+        val r = MediaMetadataRetriever()
+        r.setDataSource(f.absolutePath)
+        val d = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        r.release()
+        d
+    } catch (e: Exception) { 0L }
+
+    private fun fmtDuration(ms: Long): String {
+        val sec = (ms / 1000).toInt()
+        return "%d:%02d".format(sec / 60, sec % 60)
     }
 
     private fun show() {
         body.removeAllViews()
+        if (recording) {
+            timerLabel = label("Recording  0:00", 18f, bold = true, color = Theme.error(this))
+            body.addView(timerLabel)
+        }
         body.addView(btn(if (recording) "Stop recording" else "Start recording",
             if (recording) Theme.danger else Theme.accent) {
             if (recording) stopRecording() else startRecording()
         })
-        val files = dir().listFiles()?.filter { it.extension == "m4a" }
+        val files = dir().listFiles()?.filter { it.extension == "m4a" && it.length() > 0 }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
         body.addView(sectionTitle("Recordings (${files.size})"))
-        if (files.isEmpty()) body.addView(emptyState("recorder", "No recordings yet", "Tap Start recording to make your first one."))
+        if (files.isEmpty()) body.addView(emptyState("recorder", "No recordings yet", ""))
         files.forEach { f ->
+            val isPlaying = playingFile?.absolutePath == f.absolutePath && player?.isPlaying == true
             val c = card()
             c.addView(label(f.nameWithoutExtension, 16f, bold = true))
-            c.addView(label("${fmtDate(f.lastModified())} • ${f.length() / 1024} KB",
+            c.addView(label(
+                "${fmtDate(f.lastModified())} • ${fmtDuration(durationMs(f))} • ${f.length() / 1024} KB",
                 13f, color = Theme.sub(this)))
-            c.addView(row(
-                smallBtn("Play") { play(f) },
-                smallBtn("Stop", Theme.accent2) { player?.stop(); player?.release(); player = null },
-                smallBtn("Delete", Theme.danger) { f.delete(); show() }
+            c.addView(actionRow(
+                smallBtn(if (isPlaying) "Pause" else "Play") { togglePlay(f) },
+                smallBtn("Delete", Theme.danger) {
+                    if (playingFile?.absolutePath == f.absolutePath) stopPlayer()
+                    f.delete(); show()
+                }
             ))
             body.addView(c)
         }
@@ -151,43 +105,101 @@ class RecorderActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 6)
             return
         }
-        val name = "Recording " + java.text.SimpleDateFormat("dd MMM hh-mm a", Locale.getDefault())
+        stopPlayer()
+        val name = "Recording " + java.text.SimpleDateFormat("dd MMM hh-mm-ss a", Locale.ENGLISH)
             .format(java.util.Date())
         currentFile = File(dir(), "$name.m4a")
-        recorder = MediaRecorder().apply {
-            setAudioSource(MediaRecorder.AudioSource.MIC)
-            setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            setAudioEncodingBitRate(128000)
-            setAudioSamplingRate(44100)
-            setOutputFile(currentFile!!.absolutePath)
-            prepare(); start()
+        try {
+            recorder = (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()).apply {
+                setAudioSource(MediaRecorder.AudioSource.MIC)
+                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                setAudioChannels(1)
+                setAudioEncodingBitRate(128000)
+                setAudioSamplingRate(44100)
+                setOutputFile(currentFile!!.absolutePath)
+                setOnErrorListener { _, _, _ ->
+                    runOnUiThread { toast("Recording failed. Please try again.") }
+                }
+                prepare(); start()
+            }
+        } catch (e: Exception) {
+            recorder?.release(); recorder = null
+            currentFile?.delete(); currentFile = null
+            toast("Could not start recording: ${e.message ?: "unknown error"}")
+            return
         }
         recording = true
-        toast("Recording started")
+        recordStartedAt = SystemClock.elapsedRealtime()
         show()
+        handler.post(tick)
     }
 
     private fun stopRecording() {
-        try { recorder?.stop() } catch (e: Exception) { currentFile?.delete() }
+        handler.removeCallbacks(tick)
+        var ok = true
+        try { recorder?.stop() } catch (e: Exception) { ok = false }
         recorder?.release(); recorder = null
         recording = false
-        toast("Recording saved")
+        val f = currentFile
+        currentFile = null
+        // Verify the file really contains audio before calling it saved.
+        if (!ok || f == null || !f.exists() || f.length() == 0L || durationMs(f) <= 0L) {
+            f?.delete()
+            toast("Recording was too short or failed. Please record again.")
+        } else {
+            toast("Recording saved (${fmtDuration(durationMs(f))})")
+        }
         show()
     }
 
-    private fun play(f: File) {
-        player?.release()
-        player = MediaPlayer().apply {
-            setDataSource(f.absolutePath)
-            prepare(); start()
-            setOnCompletionListener { release(); player = null }
+    private fun togglePlay(f: File) {
+        if (playingFile?.absolutePath == f.absolutePath && player != null) {
+            if (player!!.isPlaying) player!!.pause() else player!!.start()
+            show()
+            return
+        }
+        stopPlayer()
+        try {
+            player = MediaPlayer().apply {
+                setDataSource(f.absolutePath)
+                setOnCompletionListener { stopPlayer(); show() }
+                setOnErrorListener { _, _, _ ->
+                    toast("This recording could not be played.")
+                    stopPlayer(); show()
+                    true
+                }
+                prepare(); start()
+            }
+            playingFile = f
+        } catch (e: Exception) {
+            stopPlayer()
+            toast("This recording could not be played.")
+        }
+        show()
+    }
+
+    private fun stopPlayer() {
+        try { player?.stop() } catch (e: Exception) { /* already stopped */ }
+        player?.release(); player = null; playingFile = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>,
+                                            grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 6) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startRecording()
+            else toast("Microphone permission is needed to record.")
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (recording) { try { recorder?.stop() } catch (e: Exception) {} }
-        recorder?.release(); player?.release()
+        handler.removeCallbacks(tick)
+        if (recording) {
+            try { recorder?.stop() } catch (e: Exception) { currentFile?.delete() }
+        }
+        recorder?.release()
+        stopPlayer()
     }
 }

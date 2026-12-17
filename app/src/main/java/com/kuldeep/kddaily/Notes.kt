@@ -3,22 +3,31 @@ package com.kuldeep.kddaily
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.KeyguardManager
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.View
+import android.widget.TextView
+import java.util.Locale
 import android.widget.LinearLayout
 import org.json.JSONObject
 
 /** Shared notes UI. Secure mode stores each note encrypted and needs device unlock first. */
 abstract class NotesBase(private val secure: Boolean) : Activity() {
     private lateinit var body: LinearLayout
+    private var recognizer: SpeechRecognizer? = null
+    private var listening = false
     private val key get() = if (secure) "secure_notes" else "notes"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         body = screen(
             if (secure) "Secure Notes" else "Notes",
-            if (secure) "Encrypted, behind your fingerprint or PIN"
-            else "Saved only on this phone"
+            if (secure) "Encrypted, behind your fingerprint or PIN" else null
         )
         if (secure) unlockThenShow() else show()
     }
@@ -76,7 +85,8 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
         val titleIn = input("Title")
         val textIn = input("Write your note...", multi = true)
         body.addView(titleIn); body.addView(textIn)
-        body.addView(btn("Save note") {
+        val voiceStatus = label("", 14f, color = Theme.sub(this)).apply { visibility = View.GONE }
+        val saveBtn = btn("Save note") {
             val t = titleIn.text.toString().trim()
             val x = textIn.text.toString().trim()
             if (t.isEmpty() && x.isEmpty()) { toast("Write something first"); return@btn }
@@ -88,19 +98,27 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
                 put("at", System.currentTimeMillis())
             })
             writeNotes(notes); toast("Note saved"); show()
-        })
+        }
+        if (secure) {
+            body.addView(saveBtn)
+        } else {
+            body.addView(actionRow(saveBtn, btn("Voice", Theme.accent2) {
+                startListening(titleIn, textIn, voiceStatus)
+            }))
+            body.addView(voiceStatus)
+        }
         val notes = readNotes()
         body.addView(sectionTitle(if (secure) "Your secure notes (${notes.size})"
             else "Your notes (${notes.size})"))
         if (notes.isEmpty()) body.addView(emptyState(
             if (secure) "secure" else "notes", "No notes yet",
-            "Notes you save will appear here."))
+            ""))
         notes.forEach { n ->
             val c = card()
             c.addView(label(n.optString("title"), 16f, bold = true))
             if (n.optString("text").isNotEmpty()) c.addView(label(n.optString("text")))
             c.addView(label(fmtDate(n.optLong("at")), 12f, color = Theme.sub(this)))
-            c.addView(row(
+            c.addView(actionRow(
                 smallBtn("Edit") { editDialog(n) },
                 smallBtn("Delete", Theme.danger) {
                     writeNotes(readNotes().filter { it.optLong("id") != n.optLong("id") })
@@ -109,6 +127,66 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             ))
             body.addView(c)
         }
+    }
+
+    private fun startListening(titleIn: android.widget.EditText,
+                               textIn: android.widget.EditText, status: TextView) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5)
+            toast("Allow microphone access, then tap Voice again")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            toast("Speech recognition is not available on this phone")
+            return
+        }
+        if (listening) { recognizer?.stopListening(); return }
+        recognizer?.destroy()
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    listening = true
+                    status.visibility = View.VISIBLE
+                    status.text = "Listening... speak now"
+                }
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    val text = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (text.isEmpty()) {
+                        status.text = "I did not hear anything. Please try again."
+                        return
+                    }
+                    val existing = textIn.text.toString().trim()
+                    textIn.setText(if (existing.isEmpty()) text else "$existing $text")
+                    textIn.setSelection(textIn.text.length)
+                    if (titleIn.text.toString().isBlank()) titleIn.setText(text.take(40))
+                    status.visibility = View.GONE
+                }
+                override fun onError(error: Int) {
+                    listening = false
+                    status.visibility = View.VISIBLE
+                    status.text = "Could not hear you. Try again. Some phones need an internet connection for this."
+                }
+                override fun onEndOfSpeech() { listening = false }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+        recognizer?.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+        })
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        recognizer?.destroy()
     }
 
     private fun editDialog(n: JSONObject) {

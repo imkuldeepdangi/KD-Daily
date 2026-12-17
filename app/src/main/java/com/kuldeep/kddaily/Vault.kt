@@ -151,7 +151,7 @@ class VaultActivity : Activity() {
             c.addView(label(e.label, 16f, bold = true))
             c.addView(label("Username: ${e.username.ifEmpty { "—" }}", 14f, color = Theme.sub(this)))
             c.addView(label("Password: \u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022", 14f, color = Theme.sub(this)))
-            c.addView(row(
+            c.addView(actionRow(
                 smallBtn("Show") {
                     AlertDialog.Builder(this)
                         .setTitle(e.label)

@@ -34,10 +34,8 @@ class MainActivity : Activity() {
     private var query = ""
 
     private val tools = listOf(
-        Tool("notes", "Notes", "Write and save notes", "Productivity", NotesActivity::class.java),
-        Tool("todo", "To-do + Reminder", "Tasks with reminders", "Productivity", TodoActivity::class.java),
-        Tool("habit", "Habit Tracker", "Daily streaks", "Productivity", HabitActivity::class.java),
-        Tool("voice", "Voice Notes", "Speak, it types", "Productivity", VoiceNoteActivity::class.java),
+        Tool("notes", "Notes", "Write or speak a note", "Productivity", NotesActivity::class.java),
+        Tool("todo", "Tasks & Habits", "To-dos, reminders, streaks", "Productivity", TodoActivity::class.java),
         Tool("expense", "Expense Tracker", "Income and spending", "Money", ExpenseActivity::class.java),
         Tool("calc", "EMI / GST Calculator", "Loans, tax, discounts", "Money", CalcActivity::class.java),
         Tool("bill", "Bill / Birthday", "Never miss a date", "Money", BillActivity::class.java),
@@ -128,7 +126,7 @@ class MainActivity : Activity() {
         })
         body.addView(TextView(this).apply {
             text = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date()) +
-                "  ·  15 everyday tools, all offline"
+                ""
             textSize = 14f; setTextColor(Theme.sub(this@MainActivity))
             setPadding(0, dp(4), 0, dp(16))
         })
@@ -167,27 +165,26 @@ class MainActivity : Activity() {
         body.addView(content)
         renderTools()
 
-        body.addView(TextView(this).apply {
-            text = "Your data stays on this phone. No account, no ads.\n" +
-                "Tip: long-press a tool to pin it to Favourites."
-            textSize = 13f; setTextColor(Theme.sub(this@MainActivity))
-            gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f)
-            setPadding(dp(16), dp(24), dp(16), 0)
-        })
     }
 
     private fun renderTools() {
         if (!::content.isInitialized) return
         content.removeAllViews()
         val prefs = getSharedPreferences("kd", MODE_PRIVATE)
-        val favourites = prefs.getStringSet("favourites", emptySet()) ?: emptySet()
+        // Migrate favourites saved under the old merged-tool names.
+        val favourites = (prefs.getStringSet("favourites", emptySet()) ?: emptySet()).map {
+            when (it) {
+                "Voice Notes" -> "Notes"
+                "To-do + Reminder", "Habit Tracker" -> "Tasks & Habits"
+                else -> it
+            }
+        }.toSet()
         val visible = tools.filter {
             query.isEmpty() || it.name.lowercase().contains(query) ||
                 it.desc.lowercase().contains(query) || it.category.lowercase().contains(query)
         }
         if (visible.isEmpty()) {
-            content.addView(emptyState("search", "No tools found",
-                "Try a different search, like \"notes\" or \"timer\"."))
+            content.addView(emptyState("search", "No tools found", ""))
             return
         }
         if (query.isEmpty()) {
@@ -295,7 +292,7 @@ class MainActivity : Activity() {
                     .build()
             sm.dynamicShortcuts = listOf(
                 shortcut("notes", "Notes", NotesActivity::class.java),
-                shortcut("todo", "To-do", TodoActivity::class.java),
+                shortcut("todo", "Tasks", TodoActivity::class.java),
                 shortcut("expense", "Expense", ExpenseActivity::class.java),
                 shortcut("vault", "Password Wallet", VaultActivity::class.java)
             )

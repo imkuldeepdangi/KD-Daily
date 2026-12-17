@@ -21,11 +21,11 @@ import java.net.URL
 class SettingsActivity : Activity() {
     private lateinit var body: LinearLayout
 
-    companion object { const val VERSION_NAME = "1.1.0" }
+    companion object { const val VERSION_NAME = "1.2.0" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("Settings", "Theme, backup, permissions and updates")
+        body = screen("Settings")
         show()
     }
 
@@ -66,15 +66,15 @@ class SettingsActivity : Activity() {
         body.addView(sectionTitle("About").apply { setPadding(0, 0, 0, dp(8)) })
         val about = card()
         about.addView(label("KD Daily", 17f, bold = true))
-        about.addView(label("Version $VERSION_NAME (2)\nPackage: com.kuldeep.kddaily\n" +
-            "15 everyday tools in one app. Your data stays on this phone. " +
+        about.addView(label("Version $VERSION_NAME (3)\nPackage: com.kuldeep.kddaily\n" +
+            "" +
             "The internet is used only to check for updates.",
             14f, color = Theme.sub(this)))
         body.addView(about)
 
         // ---- App Updates ----
         body.addView(sectionTitle("App updates"))
-        val updateStatus = label("Check whether a newer version is available.",
+        val updateStatus = label("",
             14f, color = Theme.sub(this))
         val updateCard = card()
         updateCard.addView(updateStatus)
@@ -128,9 +128,7 @@ class SettingsActivity : Activity() {
         val appearance = card()
         appearance.addView(label("Theme", 15f, bold = true))
         val current = prefs.getString("theme", "system")
-        val themeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0)
-        }
+        val themeRow = flowRow().apply { setPadding(0, dp(8), 0, 0) }
         listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (value, text) ->
             themeRow.addView(chip(text, current == value) { setThemeMode(value) })
         }
@@ -238,7 +236,7 @@ class SettingsActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             }
         }
-        permRow("Microphone", "For Voice Notes and Voice Recording.",
+        permRow("Microphone", "For voice input in Notes and Voice Recording.",
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
         }

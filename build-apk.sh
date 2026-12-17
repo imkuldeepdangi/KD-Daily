@@ -28,7 +28,7 @@ sed 's|<manifest xmlns:android|<manifest package="com.kuldeep.kddaily" xmlns:and
   --manifest "$OUT/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 2 --version-name 1.1.0 \
+  --version-code 3 --version-name 1.2.0 \
   "$OUT/res.zip"
 
 echo "== kotlinc =="
@@ -57,6 +57,6 @@ if [ ! -f "$KEYSTORE" ]; then
     -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
-  --key-pass pass:android --out KD-Daily-v1.1.0.apk aligned.apk
-"$BT/apksigner" verify --verbose KD-Daily-v1.1.0.apk | head -5
-ls -la KD-Daily-v1.1.0.apk
+  --key-pass pass:android --out KD-Daily-v1.2.0.apk aligned.apk
+"$BT/apksigner" verify --verbose KD-Daily-v1.2.0.apk | head -5
+ls -la KD-Daily-v1.2.0.apk

@@ -1,26 +1,24 @@
 # KD Daily
 
-15 everyday tools in one Android app. Offline-first, no login, no ads.
+13 everyday tools in one Android app. Offline-first, no login, no ads.
 Your data stays on your phone (the internet is used only to check GitHub for updates).
 
 ## Features
 
-1. **Notes** — write, edit and delete notes, stored locally
-2. **To-do + Reminder** — tasks with date/time reminder notifications
+1. **Notes** — write or speak a note (voice input built in), stored locally
+2. **Tasks & Habits** — to-dos with reminders, plus habit streaks, in one screen
 3. **Expense Tracker** — income and expenses by category, monthly summary
 4. **EMI / GST / Discount / Percentage Calculator**
 5. **Timer / Stopwatch**
 6. **Password Wallet** — Android Autofill service with auto-save and auto-fill,
    AES-256-GCM encrypted (Android KeyStore), unlocked with fingerprint/PIN
-7. **Habit Tracker** — daily tick, streaks, optional daily reminder
-8. **Bill / Birthday Reminder** — monthly/yearly recurring notifications
-9. **Voice Notes** — speak and it becomes a note (speech-to-text)
-10. **Level** — sensor bubble level
-11. **Ruler** — on-screen cm/inch scale
-12. **Speedometer** — GPS speed, max speed, distance
-13. **Secure Notes** — encrypted notes behind fingerprint/PIN
-14. **Voice Recording** — record, play back, delete
-15. **Screen Recording** — MediaProjection based, with playback
+7. **Bill / Birthday Reminder** — monthly/yearly recurring notifications
+8. **Level** — sensor bubble level
+9. **Ruler** — on-screen cm/inch scale
+10. **Speedometer** — GPS speed, max speed, distance
+11. **Secure Notes** — encrypted notes behind fingerprint/PIN
+12. **Voice Recording** — record, play back, delete
+13. **Screen Recording** — MediaProjection based, with playback
 
 Plus: Settings with in-app update check (GitHub releases), light/dark/system
 theme, backup export/import (vault and secure notes stay encrypted in backups),

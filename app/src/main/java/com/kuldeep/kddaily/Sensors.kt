@@ -52,7 +52,7 @@ class LevelActivity : Activity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val body = screen("Level", "Place your phone down. Bubble in the centre means level")
+        val body = screen("Level")
         bubble = BubbleView(this)
         body.addView(bubble, android.widget.LinearLayout.LayoutParams(-1, dp(360)))
         readout = label("0.0°", 22f, bold = true).apply { gravity = Gravity.CENTER }
@@ -124,7 +124,7 @@ class RulerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val body = screen("Ruler", "On-screen scale for small objects. Approximate, based on your display")
+        val body = screen("Ruler", "Approximate")
         body.addView(RulerView(this), android.widget.LinearLayout.LayoutParams(-1, dp(560)))
     }
 }
@@ -139,7 +139,7 @@ class SpeedActivity : Activity(), LocationListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val body = screen("Speedometer", "GPS speed. Works best outdoors")
+        val body = screen("Speedometer")
         speedText = TextView(this).apply {
             text = "0"; textSize = 90f; gravity = Gravity.CENTER
             setTextColor(Theme.text(this@SpeedActivity))

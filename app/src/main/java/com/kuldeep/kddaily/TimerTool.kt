@@ -54,8 +54,8 @@ class TimerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val body = screen("Timer / Stopwatch", "Countdowns and stopwatch")
-        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val body = screen("Timer / Stopwatch")
+        val modeRow = flowRow()
         body.addView(modeRow)
         fun renderModes() {
             modeRow.removeAllViews()
@@ -111,7 +111,7 @@ class TimerActivity : Activity() {
         body.addView(controls)
         renderModes()
 
-        body.addView(label("Keep the app open while the timer runs, otherwise the alarm will not ring.",
+        body.addView(label("Keep the app open for the alarm to ring.",
             13f, color = Theme.sub(this)).apply {
             gravity = Gravity.CENTER; setPadding(dp(16), dp(20), dp(16), 0)
         })

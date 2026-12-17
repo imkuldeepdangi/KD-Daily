@@ -16,7 +16,7 @@ class TodoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("To-do + Reminder", "Plan tasks, get reminded on time")
+        body = screen("Tasks & Habits")
         show()
     }
 
@@ -58,8 +58,7 @@ class TodoActivity : Activity() {
         val items = Store.list(this, "todos")
             .sortedWith(compareBy({ it.optBoolean("done") }, { -it.optLong("id") }))
         body.addView(sectionTitle("Your tasks (${items.count { !it.optBoolean("done") }} open)"))
-        if (items.isEmpty()) body.addView(emptyState("todo", "All clear",
-            "No tasks right now. Add one above when something comes up."))
+        if (items.isEmpty()) body.addView(emptyState("todo", "All clear", ""))
         items.forEach { t ->
             val c = card()
             val check = CheckBox(this).apply {
@@ -80,12 +79,95 @@ class TodoActivity : Activity() {
             c.addView(check)
             val at = t.optLong("remindAt", 0)
             if (at > 0) c.addView(label("Reminder: ${fmtDate(at)}", 13f, color = Theme.sub(this)))
-            c.addView(row(smallBtn("Delete", Theme.danger) {
+            c.addView(actionRow(smallBtn("Delete", Theme.danger) {
                 Remind.cancel(this, 100000 + (t.optLong("id") % 800000).toInt())
                 Store.saveList(this, "todos",
                     Store.list(this, "todos").filter { it.optLong("id") != t.optLong("id") })
                 show()
             }))
+            body.addView(c)
+        }
+        showHabits()
+    }
+
+    // ---- Habits (merged into this screen; same "habits" storage as before) ----
+    private var habitRemindTime = ""
+
+    private fun today(): String {
+        val c = Calendar.getInstance()
+        return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+
+    private fun streak(days: Set<String>): Int {
+        var count = 0
+        val cal = Calendar.getInstance()
+        fun key(c: Calendar) = "%04d-%02d-%02d".format(
+            c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        if (key(cal) !in days) cal.add(Calendar.DAY_OF_YEAR, -1)
+        while (key(cal) in days) { count++; cal.add(Calendar.DAY_OF_YEAR, -1) }
+        return count
+    }
+
+    private fun showHabits() {
+        habitRemindTime = ""
+        body.addView(sectionTitle("New habit"))
+        val nameIn = input("Habit, e.g. 30 minutes of exercise")
+        val info = label("Daily reminder: not set", 14f, color = Theme.sub(this))
+        body.addView(nameIn); body.addView(info)
+        body.addView(btn("Set daily reminder (optional)", Theme.accent2) {
+            TimePickerDialog(this, { _, h, min ->
+                habitRemindTime = "%02d:%02d".format(h, min)
+                info.text = "Daily reminder: $habitRemindTime"
+            }, 9, 0, false).show()
+        })
+        body.addView(btn("Add habit") {
+            val name = nameIn.text.toString().trim()
+            if (name.isEmpty()) { toast("Write the habit first"); return@btn }
+            val items = Store.list(this, "habits")
+            items.add(JSONObject().apply {
+                put("id", System.currentTimeMillis()); put("name", name)
+                put("days", org.json.JSONArray()); put("remindTime", habitRemindTime)
+            })
+            Store.saveList(this, "habits", items)
+            Scheduler.rescheduleAll(this)
+            toast("Habit added"); show()
+        })
+
+        val items = Store.list(this, "habits")
+        body.addView(sectionTitle("Your habits (${items.size})"))
+        if (items.isEmpty()) body.addView(emptyState("habit", "No habits yet", ""))
+        items.forEach { h ->
+            val daysArr = h.optJSONArray("days") ?: org.json.JSONArray()
+            val days = (0 until daysArr.length()).map { daysArr.optString(it) }.toSet()
+            val doneToday = today() in days
+            val c = card()
+            c.addView(label(h.optString("name"), 16f, bold = true))
+            c.addView(label(
+                "Streak: ${streak(days)} days \u00B7 Total: ${days.size} days" +
+                    if (h.optString("remindTime").isNotEmpty()) " \u00B7 Reminder ${h.optString("remindTime")}" else "",
+                13f, color = Theme.sub(this)
+            ))
+            c.addView(actionRow(
+                smallBtn(if (doneToday) "Done today" else "Tick today",
+                    if (doneToday) Theme.accent2 else Theme.accent) {
+                    val all = Store.list(this, "habits")
+                    val item = all.firstOrNull { it.optLong("id") == h.optLong("id") }
+                    if (item != null) {
+                        val arr = item.optJSONArray("days") ?: org.json.JSONArray()
+                        val set = (0 until arr.length()).map { arr.optString(it) }.toMutableSet()
+                        if (today() in set) set.remove(today()) else set.add(today())
+                        item.put("days", org.json.JSONArray(set.toList()))
+                        Store.saveList(this, "habits", all)
+                    }
+                    show()
+                },
+                smallBtn("Delete", Theme.danger) {
+                    Remind.cancel(this, 300000 + (h.optLong("id") % 800000).toInt())
+                    Store.saveList(this, "habits",
+                        Store.list(this, "habits").filter { it.optLong("id") != h.optLong("id") })
+                    show()
+                }
+            ))
             body.addView(c)
         }
     }
@@ -99,7 +181,7 @@ class BillActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        body = screen("Bill / Birthday Reminder", "Important dates, remembered for you")
+        body = screen("Bill / Birthday Reminder")
         show()
     }
 
@@ -114,8 +196,8 @@ class BillActivity : Activity() {
         val nameIn = input("Name, e.g. Electricity bill or Rahul's birthday")
         body.addView(nameIn)
 
-        val typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val repeatRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val typeRow = flowRow()
+        val repeatRow = flowRow()
         val info = label("", 14f, color = Theme.sub(this))
         fun renderSelectors() {
             typeRow.removeAllViews()
@@ -168,8 +250,7 @@ class BillActivity : Activity() {
         val items = Store.list(this, "bills")
             .sortedBy { Scheduler.nextOccurrence(it.optLong("date"), it.optString("repeat", "none")) }
         body.addView(sectionTitle("Upcoming (${items.size})"))
-        if (items.isEmpty()) body.addView(emptyState("bill", "No reminders yet",
-            "Add a bill, birthday or recharge date and we will remind you."))
+        if (items.isEmpty()) body.addView(emptyState("bill", "No reminders yet", ""))
         items.forEach { b ->
             val c = card()
             c.addView(label(b.optString("name"), 16f, bold = true))
@@ -179,7 +260,7 @@ class BillActivity : Activity() {
                     repeatLabel(b.optString("repeat")).lowercase(),
                 13f, color = Theme.sub(this)
             ))
-            c.addView(row(smallBtn("Delete", Theme.danger) {
+            c.addView(actionRow(smallBtn("Delete", Theme.danger) {
                 Remind.cancel(this, 200000 + (b.optLong("id") % 800000).toInt())
                 Store.saveList(this, "bills",
                     Store.list(this, "bills").filter { it.optLong("id") != b.optLong("id") })
@@ -190,94 +271,3 @@ class BillActivity : Activity() {
     }
 }
 
-class HabitActivity : Activity() {
-    private lateinit var body: LinearLayout
-    private var remindTime = ""
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        body = screen("Habit Tracker", "Tick daily, build your streak")
-        show()
-    }
-
-    private fun today(): String {
-        val c = Calendar.getInstance()
-        return "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
-    }
-
-    private fun streak(days: Set<String>): Int {
-        var count = 0
-        val cal = Calendar.getInstance()
-        fun key(c: Calendar) = "%04d-%02d-%02d".format(
-            c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
-        if (key(cal) !in days) cal.add(Calendar.DAY_OF_YEAR, -1)
-        while (key(cal) in days) { count++; cal.add(Calendar.DAY_OF_YEAR, -1) }
-        return count
-    }
-
-    private fun show() {
-        body.removeAllViews()
-        remindTime = ""
-        body.addView(sectionTitle("New habit").apply { setPadding(0, 0, 0, dp(8)) })
-        val nameIn = input("Habit, e.g. 30 minutes of exercise")
-        val info = label("Daily reminder: not set", 14f, color = Theme.sub(this))
-        body.addView(nameIn); body.addView(info)
-        body.addView(btn("Set daily reminder (optional)", Theme.accent2) {
-            TimePickerDialog(this, { _, h, min ->
-                remindTime = "%02d:%02d".format(h, min)
-                info.text = "Daily reminder: $remindTime"
-            }, 9, 0, false).show()
-        })
-        body.addView(btn("Add habit") {
-            val name = nameIn.text.toString().trim()
-            if (name.isEmpty()) { toast("Write the habit first"); return@btn }
-            val items = Store.list(this, "habits")
-            items.add(JSONObject().apply {
-                put("id", System.currentTimeMillis()); put("name", name)
-                put("days", org.json.JSONArray()); put("remindTime", remindTime)
-            })
-            Store.saveList(this, "habits", items)
-            Scheduler.rescheduleAll(this)
-            toast("Habit added"); show()
-        })
-
-        val items = Store.list(this, "habits")
-        body.addView(sectionTitle("Your habits (${items.size})"))
-        if (items.isEmpty()) body.addView(emptyState("habit", "No habits yet",
-            "Add a habit above and tick it off every day."))
-        items.forEach { h ->
-            val daysArr = h.optJSONArray("days") ?: org.json.JSONArray()
-            val days = (0 until daysArr.length()).map { daysArr.optString(it) }.toSet()
-            val doneToday = today() in days
-            val c = card()
-            c.addView(label(h.optString("name"), 16f, bold = true))
-            c.addView(label(
-                "Streak: ${streak(days)} days \u00B7 Total: ${days.size} days" +
-                    if (h.optString("remindTime").isNotEmpty()) " \u00B7 Reminder ${h.optString("remindTime")}" else "",
-                13f, color = Theme.sub(this)
-            ))
-            c.addView(row(
-                smallBtn(if (doneToday) "Done today" else "Tick today",
-                    if (doneToday) Theme.accent2 else Theme.accent) {
-                    val all = Store.list(this, "habits")
-                    val item = all.firstOrNull { it.optLong("id") == h.optLong("id") }
-                    if (item != null) {
-                        val arr = item.optJSONArray("days") ?: org.json.JSONArray()
-                        val set = (0 until arr.length()).map { arr.optString(it) }.toMutableSet()
-                        if (today() in set) set.remove(today()) else set.add(today())
-                        item.put("days", org.json.JSONArray(set.toList()))
-                        Store.saveList(this, "habits", all)
-                    }
-                    show()
-                },
-                smallBtn("Delete", Theme.danger) {
-                    Remind.cancel(this, 300000 + (h.optLong("id") % 800000).toInt())
-                    Store.saveList(this, "habits",
-                        Store.list(this, "habits").filter { it.optLong("id") != h.optLong("id") })
-                    show()
-                }
-            ))
-            body.addView(c)
-        }
-    }
-}

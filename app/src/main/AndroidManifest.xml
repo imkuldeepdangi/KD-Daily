@@ -24,30 +24,28 @@
         android:allowBackup="false"
         android:supportsRtl="true">
 
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <activity android:name=".NotesActivity" android:exported="false" android:label="Notes" />
-        <activity android:name=".SecureNotesActivity" android:exported="false" android:label="Secure Notes" />
-        <activity android:name=".TodoActivity" android:exported="false" android:label="To-do + Reminder" />
-        <activity android:name=".ExpenseActivity" android:exported="false" android:label="Expense Tracker" />
-        <activity android:name=".CalcActivity" android:exported="false" android:label="EMI / GST Calculator" />
-        <activity android:name=".TimerActivity" android:exported="false" android:label="Timer / Stopwatch" />
-        <activity android:name=".VaultActivity" android:exported="false" android:label="Password Wallet" />
-        <activity android:name=".VaultAuthActivity" android:exported="false" android:label="Password Wallet" android:excludeFromRecents="true" />
-        <activity android:name=".HabitActivity" android:exported="false" android:label="Habit Tracker" />
-        <activity android:name=".BillActivity" android:exported="false" android:label="Bill / Birthday Reminder" />
-        <activity android:name=".VoiceNoteActivity" android:exported="false" android:label="Voice Notes" />
-        <activity android:name=".LevelActivity" android:exported="false" android:label="Level" />
-        <activity android:name=".RulerActivity" android:exported="false" android:label="Ruler" />
-        <activity android:name=".SpeedActivity" android:exported="false" android:label="Speedometer" />
-        <activity android:name=".RecorderActivity" android:exported="false" android:label="Voice Recording" />
-        <activity android:name=".ScreenRecordActivity" android:exported="false" android:label="Screen Recording" />
-        <activity android:name=".SettingsActivity" android:exported="false" android:label="Settings" />
+        <activity android:name=".NotesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Notes" />
+        <activity android:name=".SecureNotesActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Secure Notes" />
+        <activity android:name=".TodoActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Tasks &amp; Habits" />
+        <activity android:name=".ExpenseActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Expense Tracker" />
+        <activity android:name=".CalcActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="EMI / GST Calculator" />
+        <activity android:name=".TimerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Timer / Stopwatch" />
+        <activity android:name=".VaultActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Password Wallet" />
+        <activity android:name=".VaultAuthActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Password Wallet" android:excludeFromRecents="true" />
+        <activity android:name=".BillActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Bill / Birthday Reminder" />
+        <activity android:name=".LevelActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Level" />
+        <activity android:name=".RulerActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Ruler" />
+        <activity android:name=".SpeedActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Speedometer" />
+        <activity android:name=".RecorderActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Voice Recording" />
+        <activity android:name=".ScreenRecordActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Screen Recording" />
+        <activity android:name=".SettingsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" android:label="Settings" />
 
         <service
             android:name=".ScreenRecordService"

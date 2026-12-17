@@ -24,6 +24,7 @@ import android.text.InputType
 import android.util.Base64
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -191,7 +192,7 @@ fun Context.input(hint: String, multi: Boolean = false, number: Boolean = false,
                 InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        if (multi) { minLines = 4; gravity = Gravity.TOP }
+        if (multi) { minLines = 4; gravity = Gravity.TOP } else isSingleLine = true
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
     }
 
@@ -229,7 +230,7 @@ fun Context.smallBtn(text: String, color: Int = Theme.accent, onClick: () -> Uni
         isAllCaps = false
         background = ripple(rounded(bgColor, dp(20).toFloat()), Color.argb(40, 128, 128, 160))
         elevation = 0f; stateListAnimator = null
-        minHeight = dp(40); minimumHeight = dp(40)
+        minHeight = dp(44); minimumHeight = dp(44)
         setPadding(dp(16), dp(8), dp(16), dp(8))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
             rightMargin = dp(8); topMargin = dp(8)
@@ -282,6 +283,63 @@ fun Context.row(vararg views: View): LinearLayout = LinearLayout(this).apply {
     views.forEach { addView(it) }
 }
 
+/** Equal-width action buttons that never overflow on narrow screens. */
+fun Context.actionRow(vararg views: View): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    views.forEachIndexed { i, v ->
+        v.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
+            topMargin = dp(8)
+            if (i < views.size - 1) rightMargin = dp(8)
+        }
+        addView(v)
+    }
+}
+
+/** Wrapping row for chips — wraps to the next line instead of clipping. */
+class FlowLayout(ctx: Context) : ViewGroup(ctx) {
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val maxW = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
+        var x = 0; var y = 0; var lineH = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            measureChild(child, widthSpec, heightSpec)
+            val lp = child.layoutParams as? MarginLayoutParams
+            val cw = child.measuredWidth + (lp?.leftMargin ?: 0) + (lp?.rightMargin ?: 0)
+            val ch = child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
+            if (x > 0 && x + cw > maxW) { x = 0; y += lineH; lineH = 0 }
+            x += cw; lineH = maxOf(lineH, ch)
+        }
+        setMeasuredDimension(MeasureSpec.getSize(widthSpec),
+            resolveSize(y + lineH + paddingTop + paddingBottom, heightSpec))
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val maxW = r - l - paddingLeft - paddingRight
+        var x = paddingLeft; var y = paddingTop; var lineH = 0
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            val lp = child.layoutParams as? MarginLayoutParams
+            val lm = lp?.leftMargin ?: 0; val tm = lp?.topMargin ?: 0
+            val rm = lp?.rightMargin ?: 0; val bm = lp?.bottomMargin ?: 0
+            val cw = child.measuredWidth + lm + rm
+            val ch = child.measuredHeight + tm + bm
+            if (x > paddingLeft && x - paddingLeft + cw > maxW) { x = paddingLeft; y += lineH; lineH = 0 }
+            child.layout(x + lm, y + tm, x + lm + child.measuredWidth, y + tm + child.measuredHeight)
+            x += cw; lineH = maxOf(lineH, ch)
+        }
+    }
+    override fun generateLayoutParams(attrs: android.util.AttributeSet?) =
+        MarginLayoutParams(context, attrs)
+    override fun generateDefaultLayoutParams() =
+        MarginLayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+    override fun generateLayoutParams(p: LayoutParams?) = MarginLayoutParams(p)
+    override fun checkLayoutParams(p: LayoutParams?) = p is MarginLayoutParams
+}
+
+fun Context.flowRow(): FlowLayout = FlowLayout(this)
+
 /** Friendly empty state: icon in a tonal circle, title, supporting text. */
 fun Context.emptyState(icon: String, title: String, subtitle: String): LinearLayout =
     LinearLayout(this).apply {
@@ -296,7 +354,7 @@ fun Context.emptyState(icon: String, title: String, subtitle: String): LinearLay
             })
         })
         addView(label(title, 16f, bold = true).apply { gravity = Gravity.CENTER })
-        addView(label(subtitle, 14f, color = Theme.sub(this@emptyState)).apply {
+        if (subtitle.isNotEmpty()) addView(label(subtitle, 14f, color = Theme.sub(this@emptyState)).apply {
             gravity = Gravity.CENTER
         })
     }
