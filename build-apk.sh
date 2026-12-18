@@ -28,7 +28,7 @@ sed 's|<manifest xmlns:android|<manifest package="com.kuldeep.kddaily" xmlns:and
   --manifest "$OUT/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 7 --version-name 2.1.2 \
+  --version-code 8 --version-name 2.2.0 \
   "$OUT/res.zip"
 
 echo "== kotlinc =="
@@ -42,21 +42,33 @@ echo "== d8 =="
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 --output "$OUT/dex" "$OUT/classes.jar" \
   "$KOTLINC_HOME/lib/kotlin-stdlib.jar"
 
-echo "== package + align + sign (debug key) =="
+echo "== package + align + sign =="
 cd "$OUT"
 zip -q unsigned.apk -j dex/classes.dex
 "$BT/zipalign" -f 4 unsigned.apk aligned.apk
-# The debug keystore lives in signing/ (gitignored) so every test build is
-# signed with the same key and installs over the previous one.
-KEYSTORE="../../../signing/debug.keystore"
-mkdir -p "$(dirname "$KEYSTORE")"
-if [ ! -f "$KEYSTORE" ]; then
-  "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
-    -storepass android -keypass android -alias androiddebugkey \
-    -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+if [ "${KD_RELEASE_SIGNING:-0}" = "1" ]; then
+  # Permanent release key: credentials live only in signing/ (gitignored).
+  # Usage: KD_RELEASE_SIGNING=1 ./build-apk.sh
+  set -a; . ../../../signing/release-signing.env; set +a
+  echo "Signing with permanent release key (alias $KD_KEY_ALIAS)"
+  "$BT/apksigner" sign --ks "$KD_KEYSTORE_FILE" \
+    --ks-pass "pass:$KD_KEYSTORE_PASSWORD" \
+    --ks-key-alias "$KD_KEY_ALIAS" \
+    --key-pass "pass:$KD_KEY_PASSWORD" \
+    --out KD-Daily-v2.2.0.apk aligned.apk
+else
+  # The debug keystore lives in signing/ (gitignored) so every test build is
+  # signed with the same key and installs over the previous one.
+  KEYSTORE="../../../signing/debug.keystore"
+  mkdir -p "$(dirname "$KEYSTORE")"
+  if [ ! -f "$KEYSTORE" ]; then
+    "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$KEYSTORE" \
+      -storepass android -keypass android -alias androiddebugkey \
+      -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+  fi
+  "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
+    --key-pass pass:android --out KD-Daily-v2.2.0.apk aligned.apk
 fi
-"$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
-  --key-pass pass:android --out KD-Daily-v2.1.2.apk aligned.apk
-"$BT/apksigner" verify --verbose KD-Daily-v2.1.2.apk | head -5
-ls -la KD-Daily-v2.1.2.apk
+"$BT/apksigner" verify --verbose KD-Daily-v2.2.0.apk | head -5
+ls -la KD-Daily-v2.2.0.apk

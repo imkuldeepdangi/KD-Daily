@@ -11,13 +11,33 @@ android {
         applicationId "com.kuldeep.kddaily"
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName "2.1.2"
+        versionCode 8
+        versionName "2.2.0"
+    }
+
+    // Permanent release signing, env-based: values come from GitHub Actions
+    // secrets (KD_KEYSTORE_FILE is the decoded keystore path set by the
+    // workflow). Nothing secret is committed. When the env vars are absent
+    // (local debug builds), no signing config is applied and debug builds
+    // work exactly as before.
+    signingConfigs {
+        release {
+            def ksFile = System.getenv("KD_KEYSTORE_FILE")
+            if (ksFile) {
+                storeFile file(ksFile)
+                storePassword System.getenv("KD_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KD_KEY_ALIAS")
+                keyPassword System.getenv("KD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
+            if (System.getenv("KD_KEYSTORE_FILE")) {
+                signingConfig signingConfigs.release
+            }
         }
     }
     compileOptions {
