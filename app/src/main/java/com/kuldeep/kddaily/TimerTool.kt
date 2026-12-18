@@ -146,6 +146,9 @@ class TimerActivity : Activity() {
         val displayCard = tonalCard()
         display = TextView(this).apply {
             text = "00:00"; textSize = 64f; gravity = Gravity.CENTER; typeface = bold()
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(24, 64, 2,
+                android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(Theme.onPrimaryContainer(this@TimerActivity))
             setPadding(0, dp(20), 0, dp(4))
             fontFeatureSettings = "tnum"
@@ -265,18 +268,30 @@ class TimerActivity : Activity() {
             },
             smallBtn(if (st == TimerAlarm.PAUSED && TimerAlarm.kind(this) == "timer")
                 "Resume" else "Pause", Theme.accent2) {
-                if (TimerAlarm.state(this) == TimerAlarm.PAUSED) TimerAlarm.resume(this)
-                else TimerAlarm.pause(this)
+                when (TimerAlarm.state(this)) {
+                    TimerAlarm.PAUSED -> TimerAlarm.resume(this)
+                    TimerAlarm.RUNNING -> TimerAlarm.pause(this)
+                    else -> { toast("No timer running"); return@smallBtn }
+                }
                 lastSignature = signature(); show()
             },
             smallBtn("Stop", Theme.danger) {
+                if (TimerAlarm.state(this) == TimerAlarm.IDLE) {
+                    toast("No timer running"); return@smallBtn
+                }
                 TimerAlarm.stop(this); lastSignature = signature(); show()
             }
         ))
         body.addView(actionRow(
-            smallBtn("+1 min") { TimerAlarm.addOneMinute(this); lastSignature = signature(); show() },
+            smallBtn("+1 min") {
+                if (TimerAlarm.state(this) == TimerAlarm.IDLE ||
+                    TimerAlarm.state(this) == TimerAlarm.FINISHED) {
+                    toast("No timer running"); return@smallBtn
+                }
+                TimerAlarm.addOneMinute(this); lastSignature = signature(); show()
+            },
             smallBtn("-1 min", Theme.accent2) { minusOneMinute() },
-            smallBtn("Silence alarm") { TimerAlarm.handleAction(this, TimerAlarm.ACTION_SILENCE) }
+            smallBtn("Silence alarm") { silenceAlarm() }
         ))
         buildAlarmSettings()
     }
@@ -285,6 +300,15 @@ class TimerActivity : Activity() {
         val mins = minutesIn.text.toString().toDoubleOrNull() ?: 0.0
         val secs = secondsIn.text.toString().toDoubleOrNull() ?: 0.0
         return (mins * 60 + secs).toLong()
+    }
+
+    private fun silenceAlarm() {
+        if (TimerAlarm.state(this) == TimerAlarm.FINISHED) {
+            TimerAlarm.handleAction(this, TimerAlarm.ACTION_SILENCE)
+            lastSignature = signature(); show()
+        } else {
+            toast("No alarm ringing")
+        }
     }
 
     private fun minusOneMinute() {
@@ -366,11 +390,17 @@ class TimerActivity : Activity() {
                 TimerAlarm.startPomodoro(this); lastSignature = signature(); show()
             },
             smallBtn(if (st == TimerAlarm.PAUSED) "Resume" else "Pause", Theme.accent2) {
-                if (TimerAlarm.state(this) == TimerAlarm.PAUSED) TimerAlarm.resume(this)
-                else TimerAlarm.pause(this)
+                when (TimerAlarm.state(this)) {
+                    TimerAlarm.PAUSED -> TimerAlarm.resume(this)
+                    TimerAlarm.RUNNING -> TimerAlarm.pause(this)
+                    else -> { toast("No timer running"); return@smallBtn }
+                }
                 lastSignature = signature(); show()
             },
             smallBtn("Stop", Theme.danger) {
+                if (TimerAlarm.state(this) == TimerAlarm.IDLE) {
+                    toast("No timer running"); return@smallBtn
+                }
                 TimerAlarm.stop(this); lastSignature = signature(); show()
             }
         ))
@@ -388,7 +418,7 @@ class TimerActivity : Activity() {
             smallBtn("Reset cycles", Theme.accent2) {
                 TimerAlarm.resetPomodoro(this); lastSignature = signature(); show()
             },
-            smallBtn("Silence alarm") { TimerAlarm.handleAction(this, TimerAlarm.ACTION_SILENCE) }
+            smallBtn("Silence alarm") { silenceAlarm() }
         ))
 
         body.addView(sectionTitle("Pomodoro settings"))

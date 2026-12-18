@@ -26,8 +26,10 @@ Your data stays on your phone (the internet is used only to check GitHub for upd
 13. **Screen Recording** — microphone + internal audio mixed, volume controls,
     quality presets, countdown, pause/resume
 
-Plus: category colours, Material You/preset accents, AMOLED theme, Today
-summary home, quick-add, settings search and setup checklist, in-app update
+Plus: Clean Light design (pale background, white cards, blue Today card,
+pastel tool tiles, pill bottom navigation), category colours, Material
+You/preset accents, AMOLED theme, Today summary home, quick-add,
+settings search and setup checklist, in-app update
 check (GitHub releases), encrypted backups, app lock, favourite pinning and
 home-screen widgets (Today, Quick Note, Expense, Timer).
 

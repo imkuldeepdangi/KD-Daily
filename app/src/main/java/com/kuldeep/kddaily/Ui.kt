@@ -1,6 +1,8 @@
 package com.kuldeep.kddaily
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.DialogInterface
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -48,17 +50,21 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * KD Daily design system — Material 3 inspired, programmatic (zero dependencies).
+ * KD Daily design system — "Clean Light" (option A, chosen by Kuldeep 2026-12-18),
+ * programmatic (zero dependencies).
  *
- * Colour roles (primary/onPrimary, containers, surfaces) come from one of:
- *  - a preset accent (Indigo default, Teal, Blue, Green, Orange, Rose, Purple, Red),
+ * Light: pale grey-blue background, white cards with a hairline border, blue
+ * primary, pastel icon circles, generous rounded corners (cards 20dp, inputs
+ * 16dp, buttons/chips/search/bottom-nav full pill). Dark is the same clean
+ * style in deep slate; AMOLED stays pure black.
+ *
+ * Colour roles come from one of:
+ *  - a preset accent (Blue default, Indigo, Teal, Green, Orange, Rose, Purple, Red),
  *    tonal variants derived from the seed colour, or
  *  - Material You dynamic colour on Android 12+ (system tonal palettes, no library),
  *    when Settings > Colour source = Wallpaper.
  * Theme mode: System / Light / Dark, plus an AMOLED pure-black option for dark.
- * Category colours tint only the icon chip on tool cards, never the whole card.
- * Type scale: 28/22/16/14/12sp. Spacing: 4/8dp grid. Shape: cards 16dp,
- * buttons full-round, inputs 12dp, chips full-round.
+ * Category colours tint only the pastel icon circle, never the whole card.
  *
  * Preference keys (SharedPreferences "kd"):
  *  theme_mode ("system"|"light"|"dark"; legacy key "theme" read as fallback and
@@ -87,7 +93,21 @@ object Theme {
     }
 
     fun amoled(ctx: Context): Boolean = night(ctx) && prefs(ctx).getBoolean("amoled", false)
-    fun accentId(ctx: Context): String = prefs(ctx).getString("accent", "indigo") ?: "indigo"
+    fun accentId(ctx: Context): String = prefs(ctx).getString("accent", "blue") ?: "blue"
+
+    /**
+     * One-time move to the Clean Light default (v2.1.0): blue preset accent.
+     * Runs once; afterwards whatever the user picks in Settings stays.
+     */
+    fun migrateDesign(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getBoolean("design_clean_light_v1", false)) return
+        p.edit()
+            .putBoolean("design_clean_light_v1", true)
+            .putString("accent", "blue")
+            .putString("colour_source", "preset")
+            .apply()
+    }
     fun colourSource(ctx: Context): String =
         prefs(ctx).getString("colour_source", "preset") ?: "preset"
     fun dynamicColour(ctx: Context): Boolean =
@@ -140,9 +160,9 @@ object Theme {
 
     /** Preset accents: id -> (display name, seed colour). */
     val presets: List<Triple<String, String, Int>> = listOf(
+        Triple("blue", "Blue", c("#2563EB")),
         Triple("indigo", "Indigo", c("#5546C8")),
         Triple("teal", "Teal", c("#0B7A66")),
-        Triple("blue", "Blue", c("#1565C0")),
         Triple("green", "Green", c("#2E7D32")),
         Triple("orange", "Orange", c("#D84315")),
         Triple("rose", "Rose", c("#C2185B")),
@@ -152,7 +172,7 @@ object Theme {
     fun presetSeed(ctx: Context): Int =
         presets.firstOrNull { it.first == accentId(ctx) }?.third ?: presets[0].third
     fun presetName(ctx: Context): String =
-        presets.firstOrNull { it.first == accentId(ctx) }?.second ?: "Indigo"
+        presets.firstOrNull { it.first == accentId(ctx) }?.second ?: "Blue"
 
     // ---- Dynamic colour (Android 12+ system tonal palettes) ----
     private fun sys(ctx: Context, resId: Int): Int? = try {
@@ -167,41 +187,42 @@ object Theme {
         if (amoled(ctx)) return Color.BLACK
         dyn(ctx, android.R.color.system_neutral1_50, android.R.color.system_neutral1_900)
             ?.let { return it }
-        return if (night(ctx)) c("#111118") else c("#F6F6FA")
+        return if (night(ctx)) c("#0F141D") else c("#EEF1F7")
     }
     fun card(ctx: Context): Int {
-        if (amoled(ctx)) return c("#0D0D12")
+        if (amoled(ctx)) return c("#101318")
         dyn(ctx, android.R.color.system_neutral1_10, android.R.color.system_neutral1_800)
             ?.let { return it }
-        return if (night(ctx)) c("#1D1D27") else Color.WHITE
+        return if (night(ctx)) c("#1A2230") else Color.WHITE
     }
     fun surfaceVariant(ctx: Context): Int {
-        if (amoled(ctx)) return c("#1A1A22")
+        if (amoled(ctx)) return c("#1B2029")
         dyn(ctx, android.R.color.system_neutral2_100, android.R.color.system_neutral2_700)
             ?.let { return it }
-        return if (night(ctx)) c("#282836") else c("#ECEAF6")
+        return if (night(ctx)) c("#232E40") else c("#E4EAF4")
     }
     fun text(ctx: Context): Int {
         dyn(ctx, android.R.color.system_neutral1_900, android.R.color.system_neutral1_100)
             ?.let { return it }
-        return if (night(ctx)) c("#F2F0FA") else c("#1B1B22")
+        return if (night(ctx)) c("#EDF2F9") else c("#141A26")
     }
     fun sub(ctx: Context): Int {
         dyn(ctx, android.R.color.system_neutral2_700, android.R.color.system_neutral2_200)
             ?.let { return it }
-        return if (night(ctx)) c("#B3B1C6") else c("#5E5C70")
+        return if (night(ctx)) c("#9AA8BC") else c("#667085")
     }
     fun outline(ctx: Context): Int {
-        if (amoled(ctx)) return c("#2A2A36")
+        if (amoled(ctx)) return c("#262C38")
         dyn(ctx, android.R.color.system_neutral2_200, android.R.color.system_neutral2_600)
             ?.let { return it }
-        return if (night(ctx)) c("#38384A") else c("#DDDAEC")
+        return if (night(ctx)) c("#2A3648") else c("#DCE3EF")
     }
 
     // ---- Primary / secondary roles ----
     fun primary(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent1_600, android.R.color.system_accent1_200)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#7FB0FF") else c("#2563EB")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#C6BEFF") else c("#5546C8")
         val seed = presetSeed(ctx)
         return if (night(ctx)) tone(seed, 0.80f, 0.85f) else tone(seed, 0.40f)
@@ -209,12 +230,14 @@ object Theme {
     fun onPrimary(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent1_0, android.R.color.system_accent1_800)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#0B2A5B") else Color.WHITE
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#2A1E6E") else Color.WHITE
         return if (night(ctx)) tone(presetSeed(ctx), 0.20f) else Color.WHITE
     }
     fun primaryContainer(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent1_100, android.R.color.system_accent1_700)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#1D3A66") else c("#DBEAFE")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#332A6B") else c("#E7E3FF")
         val seed = presetSeed(ctx)
         return if (night(ctx)) tone(seed, 0.30f, 0.8f) else tone(seed, 0.90f, 0.85f)
@@ -222,6 +245,7 @@ object Theme {
     fun onPrimaryContainer(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent1_900, android.R.color.system_accent1_100)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#DBEAFE") else c("#1E3A8A")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#E7E3FF") else c("#2A1E6E")
         val seed = presetSeed(ctx)
         return if (night(ctx)) tone(seed, 0.90f, 0.85f) else tone(seed, 0.22f)
@@ -229,6 +253,7 @@ object Theme {
     fun secondary(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent2_600, android.R.color.system_accent2_200)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#6FD3C9") else c("#0E7C86")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#7AD8C6") else c("#0B7A66")
         val seed = shiftHue(presetSeed(ctx), 55f)
         return if (night(ctx)) tone(seed, 0.78f, 0.7f) else tone(seed, 0.36f, 0.85f)
@@ -236,12 +261,14 @@ object Theme {
     fun onSecondary(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent2_0, android.R.color.system_accent2_800)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#063A3F") else Color.WHITE
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#00382F") else Color.WHITE
         return if (night(ctx)) tone(shiftHue(presetSeed(ctx), 55f), 0.18f) else Color.WHITE
     }
     fun secondaryContainer(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent2_100, android.R.color.system_accent2_700)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#11444A") else c("#CCF2F0")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#12473E") else c("#C9F2E8")
         val seed = shiftHue(presetSeed(ctx), 55f)
         return if (night(ctx)) tone(seed, 0.28f, 0.65f) else tone(seed, 0.90f, 0.7f)
@@ -249,6 +276,7 @@ object Theme {
     fun onSecondaryContainer(ctx: Context): Int {
         dyn(ctx, android.R.color.system_accent2_900, android.R.color.system_accent2_100)
             ?.let { return it }
+        if (accentId(ctx) == "blue") return if (night(ctx)) c("#CCF2F0") else c("#0B3B40")
         if (accentId(ctx) == "indigo") return if (night(ctx)) c("#C9F2E8") else c("#063A31")
         val seed = shiftHue(presetSeed(ctx), 55f)
         return if (night(ctx)) tone(seed, 0.90f, 0.7f) else tone(seed, 0.20f)
@@ -265,7 +293,7 @@ object Theme {
         "Security" -> c("#6A3EC9")       // violet
         "Tools" -> c("#E65100")          // orange
         "Recording" -> c("#C62828")      // red
-        else -> c("#5546C8")
+        else -> c("#2563EB")
     }
     /** Strong category colour (icons, chart series, dots). */
     fun categoryColor(ctx: Context, category: String): Int {
@@ -276,7 +304,7 @@ object Theme {
     fun categoryContainer(ctx: Context, category: String): Int {
         if (!categoryColours(ctx)) return primaryContainer(ctx)
         val seed = categorySeed(category)
-        return if (night(ctx)) tone(seed, 0.27f, 0.75f) else tone(seed, 0.92f, 0.8f)
+        return if (night(ctx)) tone(seed, 0.24f, 0.7f) else tone(seed, 0.93f, 0.85f)
     }
     fun onCategoryContainer(ctx: Context, category: String): Int {
         if (!categoryColours(ctx)) return onPrimaryContainer(ctx)
@@ -285,15 +313,15 @@ object Theme {
     }
 
     // Fixed brand colours (icon artwork, accents that must not flip with theme).
-    val accent: Int = c("#5546C8")
-    val accent2: Int = c("#0B7A66")
+    val accent: Int = c("#2563EB")
+    val accent2: Int = c("#0E7C86")
     val danger: Int = c("#B3261E")
     val amber: Int = c("#F2A93B")
 
     // Design tokens: shape + spacing (dp) and type scale (sp).
-    const val radiusCard = 16
-    const val radiusInput = 12
-    const val radiusChip = 16
+    const val radiusCard = 20
+    const val radiusInput = 16
+    const val radiusChip = 999
     const val spaceXs = 4
     const val spaceSm = 8
     const val spaceMd = 16
@@ -335,6 +363,7 @@ fun Activity.applySystemBars() {
  * Pass showBack = false only for the home dashboard, which builds its own header.
  */
 fun Activity.screen(title: String, subtitle: String? = null, showBack: Boolean = true): LinearLayout {
+    Theme.migrateDesign(this)
     applySystemBars()
     if (animationsEnabled(this)) {
         @Suppress("DEPRECATION")
@@ -347,16 +376,15 @@ fun Activity.screen(title: String, subtitle: String? = null, showBack: Boolean =
     val bar = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(8), dp(10), dp(16), dp(10))
+        setPadding(dp(16), dp(14), dp(16), dp(6))
     }
     if (showBack) {
-        bar.addView(iconButton("back", "Back") { finish() })
-    } else {
-        bar.addView(View(this), LinearLayout.LayoutParams(dp(8), dp(1)))
+        bar.addView(iconButton("back", "Back") { finish() },
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) })
     }
     val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     titles.addView(TextView(this).apply {
-        text = title; textSize = 21f; setTextColor(Theme.text(this@screen)); typeface = bold()
+        text = title; textSize = 22f; setTextColor(Theme.text(this@screen)); typeface = bold()
         includeFontPadding = false
     })
     if (subtitle != null) titles.addView(TextView(this).apply {
@@ -365,18 +393,85 @@ fun Activity.screen(title: String, subtitle: String? = null, showBack: Boolean =
     })
     bar.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
     root.addView(bar)
-    root.addView(View(this).apply { setBackgroundColor(Theme.outline(this@screen)) },
-        LinearLayout.LayoutParams(-1, dp(1)))
     val scroll = ScrollView(this).apply { isFillViewport = true }
     val body = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(16), dp(16), dp(32))
+        setPadding(dp(16), dp(12), dp(16), dp(28))
     }
     scroll.addView(body)
     root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+    // On tool screens "Tools" is only highlighted, not the current screen, so
+    // tapping it must still open the all-tools list (it used to do nothing).
+    root.addView(bottomNavPill(
+        if (this is SettingsActivity) "settings" else "tools",
+        navigateSelected = this !is SettingsActivity))
     setContentView(root)
     body.animateIn()
     return body
+}
+
+/**
+ * Floating pill bottom navigation (Clean Light): Home / Tools / Settings.
+ * [selected] is "home", "tools" or "settings". Tapping the current tab does
+ * nothing; Home/Tools go to MainActivity (Tools opens the all-tools tab).
+ */
+fun Activity.bottomNavPill(selected: String, navigateSelected: Boolean = false): FrameLayout {
+    val wrap = FrameLayout(this).apply {
+        setPadding(dp(20), dp(6), dp(20), dp(14))
+        setBackgroundColor(Theme.bg(this@bottomNavPill))
+    }
+    val pill = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(Theme.card(this@bottomNavPill), dp(999).toFloat(),
+            Theme.outline(this@bottomNavPill), dp(1))
+        elevation = if (Theme.amoled(this@bottomNavPill)) 0f else dp(3).toFloat()
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+    }
+    fun item(id: String, icon: String, text: String) {
+        val active = id == selected
+        pill.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            isClickable = true; isFocusable = true
+            contentDescription = text
+            background = if (active)
+                rounded(Theme.primaryContainer(this@bottomNavPill), dp(999).toFloat())
+            else rounded(Color.TRANSPARENT, dp(999).toFloat())
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            addView(IconView(this@bottomNavPill, icon,
+                if (active) Theme.primary(this@bottomNavPill) else Theme.sub(this@bottomNavPill)).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { rightMargin = dp(6) }
+            })
+            addView(TextView(this@bottomNavPill).apply {
+                this.text = text; textSize = 14f
+                typeface = if (active) bold() else medium()
+                setTextColor(if (active) Theme.primary(this@bottomNavPill)
+                    else Theme.sub(this@bottomNavPill))
+            })
+            setOnClickListener { v ->
+                v.hapticTap()
+                if (active && !navigateSelected) return@setOnClickListener
+                when (id) {
+                    "settings" -> startWithTransition(
+                        Intent(this@bottomNavPill, SettingsActivity::class.java))
+                    else -> {
+                        val intent = Intent(this@bottomNavPill, MainActivity::class.java)
+                            .putExtra("tab", id)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        startWithTransition(intent)
+                    }
+                }
+            }
+        })
+    }
+    item("home", "home", "Home")
+    item("tools", "notes", "Tools")
+    item("settings", "settings", "Settings")
+    wrap.addView(pill, FrameLayout.LayoutParams(-1, -2))
+    return wrap
 }
 
 fun Context.label(text: String, size: Float = 15f, bold: Boolean = false,
@@ -390,8 +485,8 @@ fun Context.label(text: String, size: Float = 15f, bold: Boolean = false,
 
 /** Section heading used to group content on a screen. */
 fun Context.sectionTitle(text: String): TextView = TextView(this).apply {
-    this.text = text; textSize = 16f; setTextColor(Theme.text(this@sectionTitle)); typeface = bold()
-    setPadding(0, dp(20), 0, dp(8))
+    this.text = text; textSize = 17f; setTextColor(Theme.text(this@sectionTitle)); typeface = bold()
+    setPadding(dp(2), dp(22), 0, dp(10))
 }
 
 /** Filled text field (Material 3 style). */
@@ -402,10 +497,10 @@ fun Context.input(hint: String, multi: Boolean = false, number: Boolean = false,
         textSize = 16f
         setTextColor(Theme.text(this@input))
         setHintTextColor(Theme.sub(this@input))
-        background = rounded(Theme.surfaceVariant(this@input), dp(12).toFloat(),
+        background = rounded(Theme.card(this@input), dp(16).toFloat(),
             Theme.outline(this@input), dp(1))
-        setPadding(dp(16), dp(14), dp(16), dp(14))
-        minHeight = dp(56)
+        setPadding(dp(18), dp(15), dp(18), dp(15))
+        minHeight = dp(58)
         inputType = when {
             password -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             number -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or
@@ -415,7 +510,12 @@ fun Context.input(hint: String, multi: Boolean = false, number: Boolean = false,
             else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         if (multi) { minLines = 4; gravity = Gravity.TOP } else isSingleLine = true
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
+        // Balanced top/bottom margins: uneven vertical margins inside a
+        // CENTER_VERTICAL horizontal row push the view past the row edge
+        // and overlap the next view (see row()).
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(6); bottomMargin = dp(6)
+        }
     }
 
 /** Filled primary button. Pass Theme.accent2 / Theme.danger for secondary/danger fills. */
@@ -428,13 +528,13 @@ fun Context.btn(text: String, color: Int = Theme.accent, onClick: () -> Unit): B
     return Button(this).apply {
         this.text = text; textSize = 15f; setTextColor(fgColor); typeface = medium()
         isAllCaps = false
-        background = ripple(rounded(bgColor, dp(24).toFloat()),
+        background = ripple(rounded(bgColor, dp(999).toFloat()),
             if (Theme.night(this@btn)) Color.argb(60, 0, 0, 0) else Color.argb(50, 255, 255, 255))
         elevation = 0f; stateListAnimator = null
-        minHeight = dp(50); minimumHeight = dp(50)
+        minHeight = dp(52); minimumHeight = dp(52)
         setPadding(dp(20), dp(12), dp(20), dp(12))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
-            topMargin = dp(4); bottomMargin = dp(12)
+            topMargin = dp(8); bottomMargin = dp(8)
         }
         setOnClickListener { hapticTap(); onClick() }
     }
@@ -450,12 +550,12 @@ fun Context.smallBtn(text: String, color: Int = Theme.accent, onClick: () -> Uni
     return Button(this).apply {
         this.text = text; textSize = 14f; setTextColor(fgColor); typeface = medium()
         isAllCaps = false
-        background = ripple(rounded(bgColor, dp(20).toFloat()), Color.argb(40, 128, 128, 160))
+        background = ripple(rounded(bgColor, dp(999).toFloat()), Color.argb(40, 128, 160, 220))
         elevation = 0f; stateListAnimator = null
         minHeight = dp(48); minimumHeight = dp(48)
         setPadding(dp(16), dp(8), dp(16), dp(8))
         layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-            rightMargin = dp(8); topMargin = dp(8)
+            rightMargin = dp(8); topMargin = dp(8); bottomMargin = dp(8)
         }
         setOnClickListener { hapticTap(); onClick() }
     }
@@ -465,19 +565,19 @@ fun Context.smallBtn(text: String, color: Int = Theme.accent, onClick: () -> Uni
 fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): Button = Button(this).apply {
     this.text = text; textSize = 14f; typeface = medium(); isAllCaps = false
     if (selected) {
-        setTextColor(Theme.onSecondaryContainer(this@chip))
-        background = ripple(rounded(Theme.secondaryContainer(this@chip), dp(16).toFloat(),
-            Theme.secondary(this@chip), dp(1)), Color.argb(40, 128, 128, 160))
+        setTextColor(Theme.onPrimary(this@chip))
+        background = ripple(rounded(Theme.primary(this@chip), dp(999).toFloat()),
+            Color.argb(50, 255, 255, 255))
     } else {
         setTextColor(Theme.sub(this@chip))
-        background = ripple(rounded(Theme.card(this@chip), dp(16).toFloat(),
-            Theme.outline(this@chip), dp(1)), Color.argb(40, 128, 128, 160))
+        background = ripple(rounded(Theme.card(this@chip), dp(999).toFloat(),
+            Theme.outline(this@chip), dp(1)), Color.argb(40, 128, 160, 220))
     }
     elevation = 0f; stateListAnimator = null
     minHeight = dp(48); minimumHeight = dp(48)
-    setPadding(dp(14), dp(10), dp(14), dp(10))
+    setPadding(dp(16), dp(10), dp(16), dp(10))
     layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
-        rightMargin = dp(8); bottomMargin = dp(8)
+        rightMargin = dp(8); topMargin = dp(8); bottomMargin = dp(8)
     }
     setOnClickListener { hapticTap(); onClick() }
 }
@@ -485,49 +585,96 @@ fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): Button =
 /** Elevated card surface. */
 fun Context.card(): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = rounded(Theme.card(this@card), dp(16).toFloat(), Theme.outline(this@card), dp(1))
-    setPadding(dp(16), dp(14), dp(16), dp(16))
+    background = rounded(Theme.card(this@card), dp(20).toFloat(), Theme.outline(this@card), dp(1))
+    setPadding(dp(18), dp(16), dp(18), dp(18))
     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
-    elevation = dp(1).toFloat()
+    elevation = 0f
 }
 
 /** Tonal container card (highlight / summary). */
 fun Context.tonalCard(): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
-    background = rounded(Theme.primaryContainer(this@tonalCard), dp(16).toFloat())
-    setPadding(dp(16), dp(14), dp(16), dp(16))
+    background = rounded(Theme.primaryContainer(this@tonalCard), dp(20).toFloat())
+    setPadding(dp(18), dp(16), dp(18), dp(18))
     layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
 }
 
+/**
+ * Horizontal row with vertically centred children.
+ *
+ * Children must not carry top/bottom margins here: LinearLayout's
+ * CENTER_VERTICAL gravity adds topMargin and subtracts bottomMargin on top
+ * of centring, so a child with uneven vertical margins (smallBtn top 8,
+ * chip bottom 8) is pushed past the row's bottom edge and overlaps the
+ * next view — and the overlapped part stops receiving taps. So the
+ * children's vertical margins are moved onto the row itself.
+ */
 fun Context.row(vararg views: View): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
-    views.forEach { addView(it) }
+    var top = 0; var bottom = 0
+    views.forEach { v ->
+        (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            top = maxOf(top, lp.topMargin); bottom = maxOf(bottom, lp.bottomMargin)
+            lp.topMargin = 0; lp.bottomMargin = 0
+        }
+        addView(v)
+    }
+    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = top; bottomMargin = bottom
+    }
 }
 
-/** Equal-width action buttons that never overflow on narrow screens. */
+/**
+ * Equal-width action buttons that never overflow on narrow screens.
+ * Spacing lives on the row, never as child top/bottom margins (see [row]
+ * for why child vertical margins overlap the view below).
+ */
 fun Context.actionRow(vararg views: View): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
+    layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = dp(8); bottomMargin = dp(8)
+    }
     views.forEachIndexed { i, v ->
         v.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-            topMargin = dp(8)
             if (i < views.size - 1) rightMargin = dp(8)
         }
+        // Equal-width buttons get narrow: trim side padding so labels
+        // like "Add with details" / "Export (encrypted)" are not squeezed.
+        if (v is Button) v.setPadding(dp(10), v.paddingTop, dp(10), v.paddingBottom)
         addView(v)
     }
 }
 
 /** Wrapping row for chips — wraps to the next line instead of clipping. */
 class FlowLayout(ctx: Context) : ViewGroup(ctx) {
+    override fun addView(child: View, index: Int, params: LayoutParams) {
+        // Top-align every child on its line: move topMargin below the child
+        // (keeping the larger of the two) so mixed chips/buttons line up
+        // instead of staggering, without doubling the gap between lines.
+        (params as? MarginLayoutParams)?.let { lp ->
+            if (lp.topMargin != 0) {
+                lp.bottomMargin = maxOf(lp.bottomMargin, lp.topMargin)
+                lp.topMargin = 0
+            }
+        }
+        super.addView(child, index, params)
+    }
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val maxW = MeasureSpec.getSize(widthSpec) - paddingLeft - paddingRight
         var x = 0; var y = 0; var lineH = 0
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (child.visibility == View.GONE) continue
-            measureChild(child, widthSpec, heightSpec)
             val lp = child.layoutParams as? MarginLayoutParams
+            val childWidthSpec = getChildMeasureSpec(widthSpec,
+                paddingLeft + paddingRight + (lp?.leftMargin ?: 0) + (lp?.rightMargin ?: 0),
+                lp?.width ?: LayoutParams.WRAP_CONTENT)
+            val childHeightSpec = getChildMeasureSpec(heightSpec,
+                paddingTop + paddingBottom + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0),
+                lp?.height ?: LayoutParams.WRAP_CONTENT)
+            child.measure(childWidthSpec, childHeightSpec)
             val cw = child.measuredWidth + (lp?.leftMargin ?: 0) + (lp?.rightMargin ?: 0)
             val ch = child.measuredHeight + (lp?.topMargin ?: 0) + (lp?.bottomMargin ?: 0)
             if (x > 0 && x + cw > maxW) { x = 0; y += lineH; lineH = 0 }
@@ -562,6 +709,32 @@ class FlowLayout(ctx: Context) : ViewGroup(ctx) {
 
 fun Context.flowRow(): FlowLayout = FlowLayout(this)
 
+/**
+ * Show a dialog whose positive button only dismisses when [onPositive]
+ * returns true — validation errors keep the dialog (and typed input) open
+ * instead of AlertDialog's default dismiss-on-tap losing the entry.
+ */
+/** Padded wrapper so a single dialog input does not touch the dialog edges. */
+fun Context.dialogField(field: View): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(dp(20), dp(8), dp(20), dp(4))
+    addView(field)
+}
+
+fun AlertDialog.showValidated(onPositive: () -> Boolean) {
+    setOnShowListener {
+        getButton(DialogInterface.BUTTON_POSITIVE)?.setOnClickListener {
+            if (onPositive()) dismiss()
+        }
+    }
+    show()
+}
+
+/** Scroll the enclosing ScrollView back to the top (after a rebuild). */
+fun View.scrollParentToTop() {
+    post { (parent as? ScrollView)?.smoothScrollTo(0, 0) }
+}
+
 /** Friendly empty state: icon in a tonal circle, title, supporting text. */
 fun Context.emptyState(icon: String, title: String, subtitle: String): LinearLayout =
     LinearLayout(this).apply {
@@ -569,9 +742,9 @@ fun Context.emptyState(icon: String, title: String, subtitle: String): LinearLay
         gravity = Gravity.CENTER_HORIZONTAL
         setPadding(dp(24), dp(28), dp(24), dp(28))
         addView(FrameLayout(this@emptyState).apply {
-            background = rounded(Theme.surfaceVariant(this@emptyState), dp(32).toFloat())
+            background = rounded(Theme.primaryContainer(this@emptyState), dp(999).toFloat())
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { bottomMargin = dp(12) }
-            addView(IconView(this@emptyState, icon, Theme.sub(this@emptyState)).apply {
+            addView(IconView(this@emptyState, icon, Theme.primary(this@emptyState)).apply {
                 layoutParams = FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)
             })
         })
@@ -585,8 +758,9 @@ fun Context.iconButton(icon: String, description: String, onClick: () -> Unit): 
     FrameLayout(this).apply {
         contentDescription = description
         isClickable = true; isFocusable = true
-        background = ripple(rounded(Color.TRANSPARENT, dp(24).toFloat()),
-            Color.argb(40, 128, 128, 160))
+        background = ripple(rounded(Theme.card(this@iconButton), dp(999).toFloat(),
+            Theme.outline(this@iconButton), dp(1)),
+            Color.argb(40, 128, 160, 220))
         layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         addView(IconView(this@iconButton, icon, Theme.text(this@iconButton)).apply {
             layoutParams = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER)
@@ -956,7 +1130,11 @@ class BarChartView(ctx: Context, private val slices: List<ChartSlice>) : View(ct
                 cx, top - context.dp(5), textPaint
             )
             textPaint.color = Theme.sub(context)
-            val label = if (slice.label.length > 9) slice.label.take(8) + "…" else slice.label
+            var label = slice.label
+            while (label.length > 1 && textPaint.measureText(label) > slot - context.dp(6)) {
+                label = label.dropLast(1)
+            }
+            if (label.length < slice.label.length) label = label.dropLast(1) + "…"
             canvas.drawText(label, cx, height - context.dp(5).toFloat(), textPaint)
         }
     }

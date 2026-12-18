@@ -438,7 +438,7 @@ class TodoActivity : Activity() {
         }
         val customCatIn = input("Custom category").apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                .apply { rightMargin = dp(8); bottomMargin = dp(12) }
+                .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
         }
         customCatRow.addView(customCatIn)
         customCatRow.addView(smallBtn("Add") {
@@ -525,7 +525,7 @@ class TodoActivity : Activity() {
         }
         val subIn = input("Add subtask").apply {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                .apply { rightMargin = dp(8); bottomMargin = dp(12) }
+                .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
         }
         subAddRow.addView(subIn)
         subAddRow.addView(smallBtn("Add") {
@@ -1284,7 +1284,7 @@ class BillActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("${b.optString("name")} · paid ${money(totalPaid)} total")
-            .setItems(lines.toTypedArray(), null)
+            .setMessage(if (lines.isEmpty()) "No payments yet." else lines.joinToString("\n"))
             .setPositiveButton("Close", null)
             .show()
     }
@@ -1375,7 +1375,7 @@ class BillActivity : Activity() {
             }
             val customIn = input("Custom category").apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    .apply { rightMargin = dp(8); bottomMargin = dp(12) }
+                    .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
             }
             customRow.addView(customIn)
             customRow.addView(smallBtn("Use") {
@@ -1478,7 +1478,7 @@ class BillActivity : Activity() {
                 val daysIn = input("Days before", number = true).apply {
                     setText(days.toString())
                     layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                        .apply { rightMargin = dp(8); bottomMargin = dp(8) }
+                        .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
                     addTextChangedListener(object : android.text.TextWatcher {
                         override fun afterTextChanged(s: android.text.Editable?) {
                             val parsed = s?.toString()?.toIntOrNull()

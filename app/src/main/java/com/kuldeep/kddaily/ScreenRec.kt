@@ -605,10 +605,15 @@ class ScreenRecordActivity : Activity() {
                 body.postDelayed({ show() }, 300)
             },
             smallBtn("Stop recording", Theme.danger) {
+                val inCountdown = ScreenRecordService.countdownSec > 0
                 startService(Intent(this, ScreenRecordService::class.java).apply { action = "STOP" })
                 body.postDelayed({
-                    ScreenRecordService.lastError?.let { toast(it) }
-                        ?: toast("Recording saved")
+                    when {
+                        ScreenRecordService.lastError != null ->
+                            toast(ScreenRecordService.lastError!!)
+                        inCountdown -> toast("Recording cancelled")
+                        else -> toast("Recording saved")
+                    }
                     show()
                 }, 1200)
             }
@@ -793,8 +798,15 @@ class ScreenRecordActivity : Activity() {
                     show()
                 },
                 smallBtn("Delete", Theme.danger) {
-                    if (playingFile?.absolutePath == f.absolutePath) playingFile = null
-                    f.delete(); show()
+                    AlertDialog.Builder(this)
+                        .setTitle("Delete this recording?")
+                        .setMessage(f.name)
+                        .setPositiveButton("Delete") { _, _ ->
+                            if (playingFile?.absolutePath == f.absolutePath) playingFile = null
+                            f.delete(); show()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
                 }
             ))
             body.addView(c)

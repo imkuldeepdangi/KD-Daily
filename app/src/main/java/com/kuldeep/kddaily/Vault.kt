@@ -270,6 +270,10 @@ class VaultActivity : Activity() {
             if (waitMs > 0) "Too many failed attempts. Try again in ${waitMs / 1000 + 1} seconds."
             else "Unlock with your fingerprint or phone PIN to see your passwords."))
         body.addView(btn("Unlock") { unlock() })
+        if (waitMs > 0) {
+            // Keep the countdown honest instead of a frozen number.
+            handler.postDelayed({ if (!unlocked && !isFinishing) showLocked() }, 1000)
+        }
     }
 
     private fun unlock() {
@@ -285,6 +289,12 @@ class VaultActivity : Activity() {
             body.addView(emptyState("vault", "Screen lock required",
                 "Set a PIN, pattern or fingerprint lock on your phone first. " +
                     "Without a lock your passwords would not be safe, so the Wallet stays off."))
+            body.addView(btn("Open phone security settings") {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                } catch (e: Exception) { toast("Open Settings > Security on your phone") }
+            })
+            body.addView(btn("Try again", Theme.accent2) { showLocked() })
             return
         }
         authInFlight = true
@@ -649,7 +659,7 @@ class VaultActivity : Activity() {
             }
         ))
         c.addView(actionRow(
-            smallBtn("Edit") { editingId = e.id; show() },
+            smallBtn("Edit") { editingId = e.id; show(); body.scrollParentToTop() },
             smallBtn("Delete", Theme.danger) {
                 AlertDialog.Builder(this)
                     .setTitle("Delete \"${e.label}\"?")
@@ -692,7 +702,7 @@ class VaultActivity : Activity() {
                 c.addView(label("• ${issue.label}: ${issue.problem}", 14f, color = Theme.sub(this)))
             }
             if (issues.size > 10) c.addView(label("…and ${issues.size - 10} more", 14f, color = Theme.sub(this)))
-            c.addView(smallBtn("Show entries with issues") { filter = "Issues"; show() })
+            c.addView(smallBtn("Show entries with issues") { filter = "Issues"; show(); body.scrollParentToTop() })
         }
         body.addView(c)
     }
@@ -702,22 +712,31 @@ class VaultActivity : Activity() {
         val c = card()
         c.addView(label("Auto-lock Wallet", 15f, bold = true))
         val lockRow = flowRow()
-        listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min", 15 to "15 min",
-            30 to "30 min", -1 to "Never").forEach { (value, name) ->
-            lockRow.addView(chip(name, Security.autoLockMinutes(this) == value) {
-                Security.setAutoLockMinutes(this, value); show()
-            })
+        fun renderLockRow() {
+            lockRow.removeAllViews()
+            listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min", 15 to "15 min",
+                30 to "30 min", -1 to "Never").forEach { (value, name) ->
+                lockRow.addView(chip(name, Security.autoLockMinutes(this) == value) {
+                    Security.setAutoLockMinutes(this, value); renderLockRow()
+                })
+            }
         }
+        renderLockRow()
         c.addView(lockRow)
         c.addView(label("Screenshots and recents preview are blocked on Wallet screens. " +
             "Repeated failed unlocks add a growing wait.", 13f, color = Theme.sub(this)))
         c.addView(label("Clear copied passwords from clipboard", 15f, bold = true))
         val clipRow = flowRow()
-        listOf(15 to "15 sec", 30 to "30 sec", 60 to "60 sec", 0 to "Never").forEach { (value, name) ->
-            clipRow.addView(chip(name, Security.clipClearSeconds(this) == value) {
-                Security.setClipClearSeconds(this, value); show()
-            })
+        fun renderClipRow() {
+            clipRow.removeAllViews()
+            listOf(15 to "15 sec", 30 to "30 sec", 60 to "60 sec", 0 to "Never")
+                .forEach { (value, name) ->
+                    clipRow.addView(chip(name, Security.clipClearSeconds(this) == value) {
+                        Security.setClipClearSeconds(this, value); renderClipRow()
+                    })
+                }
         }
+        renderClipRow()
         c.addView(clipRow)
         c.addView(smallBtn("Lock now", Theme.danger) { lockNow() })
         body.addView(c)
@@ -757,11 +776,12 @@ class VaultActivity : Activity() {
             .setTitle("Export encrypted backup")
             .setMessage("Choose a strong passphrase. You will need it to import this backup.")
             .setView(box)
-            .setPositiveButton("Choose file") { _, _ ->
+            .setPositiveButton("Choose file", null)
+            .setNegativeButton("Cancel", null).create().showValidated {
                 val a = pass1.text.toString(); val b = pass2.text.toString()
                 when {
-                    a.length < 8 -> toast("Passphrase must be at least 8 characters")
-                    a != b -> toast("Passphrases do not match")
+                    a.length < 8 -> { toast("Passphrase must be at least 8 characters"); false }
+                    a != b -> { toast("Passphrases do not match"); false }
                     else -> {
                         externalFlowInFlight = true
                         pendingExportPassphrase = a
@@ -771,11 +791,10 @@ class VaultActivity : Activity() {
                             putExtra(Intent.EXTRA_TITLE, "kd-daily-vault-backup.json")
                         }
                         @Suppress("DEPRECATION") startActivityForResult(intent, REQ_EXPORT)
+                        true
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     private fun writeBackup(uri: android.net.Uri, passphrase: String) {

@@ -39,7 +39,7 @@ class SettingsActivity : Activity() {
     private var updateDownloadUrl: String? = null
     private var updateTag: String? = null
 
-    companion object { const val VERSION_NAME = "2.0.0" }
+    companion object { const val VERSION_NAME = "2.1.0" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +53,8 @@ class SettingsActivity : Activity() {
             textSize = 16f
             setTextColor(Theme.text(this@SettingsActivity))
             setHintTextColor(Theme.sub(this@SettingsActivity))
-            background = rounded(Theme.surfaceVariant(this@SettingsActivity), dp(28).toFloat())
+            background = rounded(Theme.card(this@SettingsActivity), dp(999).toFloat(),
+                Theme.outline(this@SettingsActivity), dp(1))
             setPadding(dp(52), dp(14), dp(20), dp(14))
             minHeight = dp(56)
             isSingleLine = true
@@ -84,8 +85,8 @@ class SettingsActivity : Activity() {
     // ---- Row builders -------------------------------------------------------
 
     private fun iconChip(icon: String, category: String): FrameLayout = FrameLayout(this).apply {
-        background = rounded(Theme.categoryContainer(this@SettingsActivity, category), dp(12).toFloat())
-        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(14) }
+        background = rounded(Theme.categoryContainer(this@SettingsActivity, category), dp(999).toFloat())
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(14) }
         addView(IconView(this@SettingsActivity, icon,
             Theme.onCategoryContainer(this@SettingsActivity, category)).apply {
             layoutParams = FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER)
@@ -129,7 +130,7 @@ class SettingsActivity : Activity() {
             minimumHeight = dp(56)
             addView(iconChip(icon, category))
             addView(rowTexts(title, value))
-            addView(Switch(this@SettingsActivity).apply {
+            val switch = Switch(this@SettingsActivity).apply {
                 isChecked = checked
                 contentDescription = title
                 minimumHeight = dp(48); minWidth = dp(52)
@@ -140,7 +141,12 @@ class SettingsActivity : Activity() {
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                     intArrayOf(Theme.primary(this@SettingsActivity), Theme.outline(this@SettingsActivity)))
                 setOnCheckedChangeListener { v, newValue -> v.hapticTap(); onChange(newValue) }
-            })
+            }
+            addView(switch)
+            // Whole row is tappable, not just the switch itself.
+            isClickable = true; isFocusable = true
+            contentDescription = title
+            setOnClickListener { v -> v.hapticTap(); switch.isChecked = !switch.isChecked }
         }
 
     private fun divider(): View = View(this).apply {
@@ -203,7 +209,10 @@ class SettingsActivity : Activity() {
             },
             Item("Pin favourite tools on Home",
                 (prefs.getStringSet("favourites", emptySet()) ?: emptySet()).isNotEmpty()) {
-                finish()
+                startWithTransition(Intent(this, MainActivity::class.java)
+                    .putExtra("tab", "home")
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
         )
         val doneCount = items.count { it.done }
@@ -307,7 +316,7 @@ class SettingsActivity : Activity() {
     // ---- Live appearance preview ---------------------------------------------
     private fun appearancePreview(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(Theme.bg(this@SettingsActivity), dp(16).toFloat(),
+        background = rounded(Theme.bg(this@SettingsActivity), dp(20).toFloat(),
             Theme.outline(this@SettingsActivity), dp(1))
         setPadding(dp(16), dp(14), dp(16), dp(16))
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -315,10 +324,12 @@ class SettingsActivity : Activity() {
         }
         contentDescription = "Theme preview"
         addView(label("Preview", 12f, bold = true, color = Theme.sub(this@SettingsActivity)))
-        addView(label("Good morning", 20f, bold = true))
+        addView(label("Good morning", 13f, color = Theme.sub(this@SettingsActivity))
+            .apply { setPadding(0, dp(6), 0, 0) })
+        addView(label("Kuldeep", 24f, bold = true).apply { setPadding(0, 0, 0, dp(2)) })
         val previewCard = LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = rounded(Theme.card(this@SettingsActivity), dp(14).toFloat(),
+            background = rounded(Theme.card(this@SettingsActivity), dp(16).toFloat(),
                 Theme.outline(this@SettingsActivity), dp(1))
             setPadding(dp(14), dp(12), dp(14), dp(12))
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
@@ -326,8 +337,8 @@ class SettingsActivity : Activity() {
             }
             addView(FrameLayout(this@SettingsActivity).apply {
                 background = rounded(Theme.categoryContainer(this@SettingsActivity, "Money"),
-                    dp(12).toFloat())
-                layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) }
+                    dp(999).toFloat())
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(12) }
                 addView(IconView(this@SettingsActivity, "expense",
                     Theme.onCategoryContainer(this@SettingsActivity, "Money")).apply {
                     layoutParams = FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER)
@@ -343,9 +354,15 @@ class SettingsActivity : Activity() {
         addView(TextView(this@SettingsActivity).apply {
             text = "Add entry"; textSize = 15f; typeface = medium(); gravity = Gravity.CENTER
             setTextColor(Theme.onPrimary(this@SettingsActivity))
-            background = rounded(Theme.primary(this@SettingsActivity), dp(24).toFloat())
+            background = rounded(Theme.primary(this@SettingsActivity), dp(999).toFloat())
             setPadding(dp(20), dp(12), dp(20), dp(12))
             layoutParams = LinearLayout.LayoutParams(-2, -2)
+            isClickable = true; isFocusable = true
+            contentDescription = "Add entry in Expense Tracker"
+            setOnClickListener { v ->
+                v.hapticTap()
+                startWithTransition(Intent(this@SettingsActivity, ExpenseActivity::class.java))
+            }
         })
     }
 

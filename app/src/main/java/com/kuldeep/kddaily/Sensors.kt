@@ -389,13 +389,16 @@ class RulerActivity : Activity() {
         }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (hold) return true
+            if (hold) return false
             val maxMm = (height - 70f) / pxPerMm
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    parent?.requestDisallowInterceptTouchEvent(true)
                     val dA = abs(event.y - yFor(markerAmm))
                     val dB = abs(event.y - yFor(markerBmm))
+                    // Only grab a marker when the touch starts near it;
+                    // anywhere else the page must still scroll.
+                    if (minOf(dA, dB) > 48f * resources.displayMetrics.density) return false
+                    parent?.requestDisallowInterceptTouchEvent(true)
                     dragging = if (dA < dB) 0 else 1
                     selected = dragging
                     moveMarker(event.y, maxMm)

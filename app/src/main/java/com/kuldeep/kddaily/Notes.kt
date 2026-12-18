@@ -58,6 +58,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
     private lateinit var body: LinearLayout
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
+    private var pendingVoiceInEditor: Boolean? = null
     private val handler = Handler(Looper.getMainLooper())
     private val key get() = if (secure) "secure_notes" else "notes"
     private val prefs get() = getSharedPreferences("kd", Context.MODE_PRIVATE)
@@ -147,6 +148,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             body.addView(emptyState("secure", "Screen lock required",
                 "Set a PIN, pattern or fingerprint lock on your phone first. " +
                     "Secure Notes stays off until then, so your notes stay protected."))
+            body.addView(btn("Try again") { unlockThenShow() })
             return
         }
         unlocking = true
@@ -737,7 +739,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(12), dp(20), dp(12))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Note colour").setView(layout).create()
+        val dialog = AlertDialog.Builder(this).setTitle("Note colour").setView(dialogScroll(layout)).create()
         noteColors().forEachIndexed { idx, (name, color) ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -889,7 +891,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             }
             val addIn = input("Add item").apply {
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    .apply { rightMargin = dp(8); bottomMargin = dp(12) }
+                    .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
             }
             addRow.addView(addIn)
             addRow.addView(smallBtn("Add") {
@@ -941,14 +943,14 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
 
         // Colour swatches
         body.addView(sectionTitle("Colour"))
-        val swatches = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val swatches = flowRow()
         noteColors().forEachIndexed { idx, (_, color) ->
             swatches.addView(View(this).apply {
                 background = rounded(color, dp(18).toFloat(),
                     if (colorIdx == idx) Theme.primary(this@NotesBase)
                     else Theme.outline(this@NotesBase), dp(2))
-                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
-                    .apply { rightMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+                    .apply { rightMargin = dp(8); bottomMargin = dp(8) }
                 contentDescription = "Colour ${idx + 1}"
                 isClickable = true
                 setOnClickListener {
@@ -1050,7 +1052,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             val edit = input("Item").apply {
                 setText(item.optString("text"))
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                    .apply { rightMargin = dp(8); bottomMargin = dp(8) }
+                    .apply { rightMargin = dp(8); topMargin = dp(6); bottomMargin = dp(6) }
                 addTextChangedListener(simpleWatcher {
                     item.put("text", it)
                     onEditorChanged()
@@ -1335,11 +1337,26 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
         prefs.edit().putString("notes_voice_lang", next).apply()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>,
+                                            grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 5) {
+            val inEditor = pendingVoiceInEditor
+            pendingVoiceInEditor = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
+                inEditor != null) {
+                startVoice(inEditor)
+            } else if (inEditor != null) {
+                toast("Microphone access is needed for voice notes")
+            }
+        }
+    }
+
     private fun startVoice(inEditor: Boolean) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED) {
+            pendingVoiceInEditor = inEditor
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 5)
-            toast("Allow microphone access, then tap Voice again")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -1412,7 +1429,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
         layout.addView(edit)
         val dialog = AlertDialog.Builder(this)
             .setTitle("Voice note")
-            .setView(layout)
+            .setView(dialogScroll(layout))
             .setNegativeButton("Cancel", null)
             .create()
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

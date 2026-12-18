@@ -561,6 +561,7 @@ class CalcActivity : Activity() {
             lastResult = "$lastTitle\n$text"
         }
 
+        updateRef = { update() }
         renderChips()
         onChange(amountIn, rateIn) { renderChips(); updateRef() }
         update()

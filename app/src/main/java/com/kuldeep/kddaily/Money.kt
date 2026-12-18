@@ -87,7 +87,11 @@ class ExpenseBarChartView(ctx: Context, private val data: List<Pair<String, Doub
             canvas.drawRoundRect(RectF(cx - bw / 2, top, cx + bw / 2, topPad + chartH),
                 6f, 6f, bar)
             canvas.drawText(shortMoney(v), cx, top - 6f, valTxt)
-            val lbl = if (label.length > 9) label.take(8) + "\u2026" else label
+            var lbl = label
+            while (lbl.length > 1 && txt.measureText(lbl) > slot - 6f) {
+                lbl = lbl.dropLast(1)
+            }
+            if (lbl.length < label.length) lbl = lbl.dropLast(1) + "\u2026"
             canvas.drawText(lbl, cx, height - 4f, txt)
         }
     }
@@ -559,6 +563,8 @@ class ExpenseActivity : Activity() {
                 smallBtn(if (name == defaultAccount()) "Default \u2605" else "Set default") {
                     prefs().edit().putString("exp_default_account", name).apply()
                     account = name; show()
+                }.apply {
+                    if (name == defaultAccount()) { isEnabled = false; alpha = 0.55f }
                 }
             ))
             c.addView(actionRow(
@@ -915,19 +921,28 @@ class ExpenseActivity : Activity() {
         budgetCard.addView(label("Month starts on day (1\u201328, e.g. salary day)",
             13f, bold = true, color = Theme.sub(this)))
         val startRow = flowRow()
-        listOf(1, 5, 10, 15, 20, 25, 28).forEach { d ->
-            startRow.addView(chip("$d", monthStart() == d) {
-                prefs().edit().putInt("exp_month_start", d).apply(); show()
-            })
+        fun renderStartRow() {
+            startRow.removeAllViews()
+            listOf(1, 5, 10, 15, 20, 25, 28).forEach { d ->
+                startRow.addView(chip("$d", monthStart() == d) {
+                    prefs().edit().putInt("exp_month_start", d).apply(); renderStartRow()
+                })
+            }
         }
+        renderStartRow()
         budgetCard.addView(startRow)
         val startIn = input("Custom month-start day (1-28)", number = true)
         budgetCard.addView(startIn)
-        val alertsOn = prefs().getBoolean("exp_budget_alerts", true)
         val alertRow = flowRow()
-        alertRow.addView(chip("Budget alerts: ${if (alertsOn) "On" else "Off"}", alertsOn) {
-            prefs().edit().putBoolean("exp_budget_alerts", !alertsOn).apply(); show()
-        })
+        fun renderAlertRow() {
+            alertRow.removeAllViews()
+            val alertsOn = prefs().getBoolean("exp_budget_alerts", true)
+            alertRow.addView(chip("Budget alerts: ${if (alertsOn) "On" else "Off"}", alertsOn) {
+                prefs().edit().putBoolean("exp_budget_alerts", !alertsOn).apply()
+                renderAlertRow()
+            })
+        }
+        renderAlertRow()
         budgetCard.addView(alertRow)
         budgetCard.addView(btn("Save budget settings") {
             prefs().edit()
@@ -1008,16 +1023,39 @@ class ExpenseActivity : Activity() {
         categories().forEach { cat ->
             val name = cat.optString("name")
             val c = card()
-            c.addView(label(name, 15f, bold = true, color = categoryColor(name)))
+            val nameLabel = label(name, 15f, bold = true, color = categoryColor(name))
+            c.addView(nameLabel)
             val colourRow = flowRow()
-            listOf("#F2A93B", "#0B7A66", "#5546C8", "#B3261E", "#1E88E5",
-                "#2E7D32", "#8E24AA", "#757575").forEach { hex ->
-                colourRow.addView(chip("\u25CF", cat.optString("color") == hex) {
-                    val list = categories()
-                    list.firstOrNull { it.optString("name") == name }?.put("color", hex)
-                    Store.saveList(this, "expense_categories", list); show()
-                })
+            fun renderColourRow() {
+                colourRow.removeAllViews()
+                val current = categories().firstOrNull { it.optString("name") == name }
+                    ?.optString("color") ?: ""
+                listOf("#F2A93B", "#0B7A66", "#5546C8", "#B3261E", "#1E88E5",
+                    "#2E7D32", "#8E24AA", "#757575").forEach { hex ->
+                    colourRow.addView(View(this).apply {
+                        background = rounded(Color.parseColor(hex), dp(999).toFloat(),
+                            if (current == hex) Theme.text(this@ExpenseActivity)
+                            else Theme.outline(this@ExpenseActivity),
+                            if (current == hex) dp(3) else dp(1))
+                        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                            rightMargin = dp(8); bottomMargin = dp(8)
+                        }
+                        contentDescription = "Category colour $hex"
+                        isClickable = true; isFocusable = true
+                        setOnClickListener { v ->
+                            v.hapticTap()
+                            val list = categories()
+                            list.firstOrNull { it.optString("name") == name }
+                                ?.put("color", hex)
+                            Store.saveList(this@ExpenseActivity,
+                                "expense_categories", list)
+                            nameLabel.setTextColor(categoryColor(name))
+                            renderColourRow()
+                        }
+                    })
+                }
             }
+            renderColourRow()
             c.addView(colourRow)
             c.addView(actionRow(
                 smallBtn("Rename") { renameCategory(name) },
@@ -1048,32 +1086,34 @@ class ExpenseActivity : Activity() {
         }
         body.addView(btn("Add category", Theme.accent2) {
             val field = input("Category name")
-            AlertDialog.Builder(this).setTitle("Add category").setView(field)
-                .setPositiveButton("Add") { _, _ ->
+            AlertDialog.Builder(this).setTitle("Add category").setView(dialogField(field))
+                .setPositiveButton("Add", null)
+                .setNegativeButton("Cancel", null).create().showValidated {
                     val name = field.text.toString().trim()
-                    if (name.isEmpty()) { toast("Enter a name"); return@setPositiveButton }
+                    if (name.isEmpty()) { toast("Enter a name"); return@showValidated false }
                     if (categories().any { it.optString("name").equals(name, true) }) {
-                        toast("Category already exists"); return@setPositiveButton
+                        toast("Category already exists"); return@showValidated false
                     }
                     val list = categories()
                     list.add(JSONObject().apply {
                         put("name", name); put("color", "#5546C8")
                     })
                     Store.saveList(this, "expense_categories", list); show()
+                    true
                 }
-                .setNegativeButton("Cancel", null).show()
         })
 
         // Accounts add
         body.addView(sectionTitle("Accounts"))
         body.addView(btn("Add account", Theme.accent2) {
             val field = input("Account name")
-            AlertDialog.Builder(this).setTitle("Add account").setView(field)
-                .setPositiveButton("Add") { _, _ ->
+            AlertDialog.Builder(this).setTitle("Add account").setView(dialogField(field))
+                .setPositiveButton("Add", null)
+                .setNegativeButton("Cancel", null).create().showValidated {
                     val name = field.text.toString().trim()
-                    if (name.isEmpty()) { toast("Enter a name"); return@setPositiveButton }
+                    if (name.isEmpty()) { toast("Enter a name"); return@showValidated false }
                     if (accounts().any { it.optString("name").equals(name, true) }) {
-                        toast("Account already exists"); return@setPositiveButton
+                        toast("Account already exists"); return@showValidated false
                     }
                     val list = accounts()
                     list.add(JSONObject().apply {
@@ -1081,8 +1121,8 @@ class ExpenseActivity : Activity() {
                         put("archived", false); put("hidden", false)
                     })
                     saveAccounts(list); show()
+                    true
                 }
-                .setNegativeButton("Cancel", null).show()
         })
 
         // CSV
@@ -1118,12 +1158,14 @@ class ExpenseActivity : Activity() {
 
     private fun renameCategory(old: String) {
         val field = input("New name"); field.setText(old)
-        AlertDialog.Builder(this).setTitle("Rename $old").setView(field)
-            .setPositiveButton("Rename") { _, _ ->
+        AlertDialog.Builder(this).setTitle("Rename $old").setView(dialogField(field))
+            .setPositiveButton("Rename", null)
+            .setNegativeButton("Cancel", null).create().showValidated {
                 val name = field.text.toString().trim()
-                if (name.isEmpty() || name == old) return@setPositiveButton
+                if (name.isEmpty()) { toast("Enter a name"); return@showValidated false }
+                if (name == old) return@showValidated true
                 if (categories().any { it.optString("name").equals(name, true) }) {
-                    toast("Category already exists"); return@setPositiveButton
+                    toast("Category already exists"); return@showValidated false
                 }
                 val list = categories()
                 list.firstOrNull { it.optString("name") == old }?.put("name", name)
@@ -1139,8 +1181,8 @@ class ExpenseActivity : Activity() {
                 Store.saveList(this, "expense_budgets", budgets)
                 if (category == old) category = name
                 show()
+                true
             }
-            .setNegativeButton("Cancel", null).show()
     }
 
     private fun addRecurringDialog() {
@@ -1192,10 +1234,11 @@ class ExpenseActivity : Activity() {
             .setTitle("Recurring / planned entry")
             .setMessage("First due date is the next occurrence from today. " +
                 "You will get a reminder on the due date.")
-            .setView(wrap)
-            .setPositiveButton("Save") { _, _ ->
+            .setView(dialogScroll(wrap))
+            .setPositiveButton("Save", null)
+            .setNegativeButton("Cancel", null).create().showValidated {
                 val amt = amountIn.text.toString().toDoubleOrNull()
-                if (amt == null || amt <= 0) { toast("Enter a valid amount"); return@setPositiveButton }
+                if (amt == null || amt <= 0) { toast("Enter a valid amount"); return@showValidated false }
                 val cal = Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0)
                     set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -1213,8 +1256,8 @@ class ExpenseActivity : Activity() {
                 Store.saveList(this, "expense_recurring", list)
                 scheduleRecurringReminder(item)
                 toast("Recurring entry saved"); show()
+                true
             }
-            .setNegativeButton("Cancel", null).show()
     }
 
     // ---------- CSV ----------
