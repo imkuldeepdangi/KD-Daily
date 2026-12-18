@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -61,6 +62,9 @@ internal fun Activity.pickTime(initial: String, onPick: (String) -> Unit) {
 
 class TodoActivity : Activity() {
     private lateinit var body: LinearLayout
+    private var tab = "tasks" // tasks | habits
+    private var displayedTab = "tasks"
+    private val tabScroll = mutableMapOf("tasks" to 0, "habits" to 0)
     private var view = "today" // today | overdue | upcoming | done | all
     private var categoryFilter: String? = null
     private var newTaskTitle = ""
@@ -85,9 +89,55 @@ class TodoActivity : Activity() {
 
     private fun consumeQuickAdd(intent: Intent?) {
         when (intent?.getStringExtra("quick_add")) {
-            "task" -> taskEditor(null, intent.getStringExtra("quick_add_text"))
-            "habit" -> habitEditor(null)
+            "task" -> {
+                if (tab != "tasks") { tab = "tasks"; show() }
+                taskEditor(null, intent.getStringExtra("quick_add_text"))
+            }
+            "habit" -> {
+                if (tab != "habits") { tab = "habits"; show() }
+                habitEditor(null)
+            }
         }
+    }
+
+    /** Segmented Tasks | Habits tab bar (Clean Light pill style). */
+    private fun tabBar(openTasks: Int, habitsToday: Int): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Theme.card(this@TodoActivity), dp(999).toFloat(),
+                Theme.outline(this@TodoActivity), dp(1))
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(4); bottomMargin = dp(8)
+            }
+        }
+        fun tabItem(id: String, text: String) {
+            val active = tab == id
+            bar.addView(TextView(this).apply {
+                this.text = text
+                textSize = 15f
+                gravity = Gravity.CENTER
+                typeface = if (active) bold() else medium()
+                setTextColor(if (active) Theme.onPrimary(this@TodoActivity)
+                    else Theme.sub(this@TodoActivity))
+                background = if (active)
+                    rounded(Theme.primary(this@TodoActivity), dp(999).toFloat())
+                else rounded(Color.TRANSPARENT, dp(999).toFloat())
+                minimumHeight = dp(48)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                isClickable = true; isFocusable = true
+                isSelected = active
+                contentDescription = text + if (active) ", selected" else ""
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                setOnClickListener {
+                    if (tab != id) { tab = id; show() }
+                }
+            })
+        }
+        tabItem("tasks", "Tasks ($openTasks)")
+        tabItem("habits", "Habits ($habitsToday)")
+        return bar
     }
 
     private fun knownCategories(): List<String> {
@@ -98,6 +148,10 @@ class TodoActivity : Activity() {
     }
 
     private fun show() {
+        // Keep each tab's scroll position; typed task text lives in
+        // newTaskTitle, so switching tabs never loses it.
+        val scroll = body.parent as? ScrollView
+        if (scroll != null) tabScroll[displayedTab] = scroll.scrollY
         body.removeAllViews()
 
         val tasks = loadTasks(this)
@@ -108,11 +162,31 @@ class TodoActivity : Activity() {
         val overdue = open.count {
             val d = it.optLong("dueAt", 0); d > 0 && d < todayStart
         }
+        val habits = loadHabits(this)
+        val scheduledToday = habits.filter {
+            habitScheduledOn(it, Calendar.getInstance())
+        }
+        val habitsDone = scheduledToday.count { habitDoneOn(it, Dates.todayKey()) }
         val summary = tonalCard()
         summary.addView(label(
             "$dueToday due today · $overdue overdue · ${open.size} open",
             16f, bold = true, color = Theme.onPrimaryContainer(this)))
+        summary.addView(label(
+            "Habits today: $habitsDone/${scheduledToday.size} done",
+            14f, color = Theme.onPrimaryContainer(this)))
         body.addView(summary)
+        body.addView(tabBar(open.size, scheduledToday.size))
+
+        if (tab == "habits") {
+            habitsContainer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            body.addView(habitsContainer)
+            renderHabits()
+            displayedTab = tab
+            scroll?.post { scroll.scrollTo(0, tabScroll[tab] ?: 0) }
+            return
+        }
 
         body.addView(sectionTitle("New task").apply { setPadding(0, dp(8), 0, dp(8)) })
         val titleIn = input("What needs doing? e.g. Pay electricity bill").apply {
@@ -155,10 +229,8 @@ class TodoActivity : Activity() {
         renderTaskChips()
         renderTasks()
 
-        body.addView(sectionTitle("Habits"))
-        habitsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(habitsContainer)
-        renderHabits()
+        displayedTab = tab
+        scroll?.post { scroll.scrollTo(0, tabScroll[tab] ?: 0) }
     }
 
     private fun renderTaskChips() {
@@ -605,13 +677,6 @@ class TodoActivity : Activity() {
         holder.removeAllViews()
         val habits = loadHabits(this)
         val todayKey = Dates.todayKey()
-        val scheduledToday = habits.filter {
-            habitScheduledOn(it, Calendar.getInstance())
-        }
-        val doneToday = scheduledToday.count { habitDoneOn(it, todayKey) }
-        holder.addView(label(
-            if (habits.isEmpty()) "" else "Today: $doneToday/${scheduledToday.size} done",
-            14f, color = Theme.sub(this)))
         holder.addView(btn("Add habit", Theme.accent2) { habitEditor(null) })
         if (habits.isEmpty()) {
             holder.addView(emptyState("habit", "No habits yet", ""))

@@ -39,7 +39,7 @@ class SettingsActivity : Activity() {
     private var updateDownloadUrl: String? = null
     private var updateTag: String? = null
 
-    companion object { const val VERSION_NAME = "2.2.0" }
+    companion object { const val VERSION_NAME = "2.2.1" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
