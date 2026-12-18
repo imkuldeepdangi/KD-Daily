@@ -39,7 +39,7 @@ class SettingsActivity : Activity() {
     private var updateDownloadUrl: String? = null
     private var updateTag: String? = null
 
-    companion object { const val VERSION_NAME = "2.1.0" }
+    companion object { const val VERSION_NAME = "2.1.2" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -193,6 +193,9 @@ class SettingsActivity : Activity() {
         if (prefs.getBoolean("setup_checklist_dismissed", false)) return
         data class Item(val title: String, val done: Boolean, val action: () -> Unit)
         val items = listOf(
+            Item("Add your name", UserProfile.name(this).isNotEmpty()) {
+                askNameDialog(firstTime = false) { show() }
+            },
             Item("Turn on notifications", notificationsOn()) {
                 if (Build.VERSION.SDK_INT >= 33) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -326,7 +329,8 @@ class SettingsActivity : Activity() {
         addView(label("Preview", 12f, bold = true, color = Theme.sub(this@SettingsActivity)))
         addView(label("Good morning", 13f, color = Theme.sub(this@SettingsActivity))
             .apply { setPadding(0, dp(6), 0, 0) })
-        addView(label("Kuldeep", 24f, bold = true).apply { setPadding(0, 0, 0, dp(2)) })
+        addView(label(UserProfile.name(this@SettingsActivity).ifEmpty { "Your name" },
+            24f, bold = true).apply { setPadding(0, 0, 0, dp(2)) })
         val previewCard = LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(Theme.card(this@SettingsActivity), dp(16).toFloat(),
@@ -372,6 +376,17 @@ class SettingsActivity : Activity() {
         fun edit() = prefs.edit()
 
         setupChecklist(prefs)
+
+        // ================= Profile =================
+        val profile = Section("Profile")
+        val userName = UserProfile.name(this)
+        profile.add("your name profile greeting home", navRow(
+            "person", "Productivity", "Your name",
+            if (userName.isEmpty()) "Not set · shown in the greeting on Home"
+            else "$userName · shown in the greeting on Home") {
+            askNameDialog(firstTime = false) { show() }
+        })
+        renderSection(profile)
 
         // ================= Appearance =================
         val appearance = Section("Appearance")

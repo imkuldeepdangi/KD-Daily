@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var content: LinearLayout
     private var query = ""
     private var built = false
+    private var namePromptShown = false
     /** Bottom-nav tab: "home" (summary + tools) or "tools" (all tools only). */
     private var tab = "home"
 
@@ -91,6 +92,20 @@ class MainActivity : Activity() {
         }
         Scheduler.rescheduleAll(this)
         buildHome()
+        maybeAskName()
+    }
+
+    /**
+     * One-time first-open question: ask the user's own name for the Home
+     * greeting (skippable; changeable later in Settings). Waits for the
+     * app-lock unlock so the dialog never appears over the lock screen.
+     */
+    private fun maybeAskName() {
+        if (namePromptShown || !UserProfile.shouldAskName(this)) return
+        val prefs = getSharedPreferences("kd", MODE_PRIVATE)
+        if (prefs.getBoolean("app_lock", false) && !unlockedThisSession) return
+        namePromptShown = true
+        askNameDialog(firstTime = true) { buildHome() }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,16 +171,23 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // The user's own name (asked once on first open, editable in
+        // Settings). No name set: the greeting stands alone, big.
+        val userName = UserProfile.name(this)
+        if (userName.isNotEmpty()) {
+            titles.addView(TextView(this).apply {
+                text = greeting; textSize = 15f
+                setTextColor(Theme.sub(this@MainActivity))
+                includeFontPadding = false
+            })
+        }
         titles.addView(TextView(this).apply {
-            text = greeting; textSize = 15f
-            setTextColor(Theme.sub(this@MainActivity))
-            includeFontPadding = false
-        })
-        titles.addView(TextView(this).apply {
-            text = "Kuldeep"; textSize = 32f; typeface = bold()
+            text = userName.ifEmpty { greeting }
+            textSize = 32f; typeface = bold()
             setTextColor(Theme.text(this@MainActivity))
             includeFontPadding = false
-            setPadding(0, dp(2), 0, 0)
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            if (userName.isNotEmpty()) setPadding(0, dp(2), 0, 0)
         })
         titles.addView(TextView(this).apply {
             text = SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(Date())
@@ -580,7 +602,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 66) {
-            if (resultCode == RESULT_OK) unlockedThisSession = true else finish()
+            if (resultCode == RESULT_OK) {
+                unlockedThisSession = true
+                maybeAskName()
+            } else finish()
         }
     }
 

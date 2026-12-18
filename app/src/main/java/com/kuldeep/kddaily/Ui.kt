@@ -899,6 +899,9 @@ class IconView(ctx: Context, private val name: String, color: Int) : View(ctx) {
                 line(8.5f, 3.5f, 8.5f, 8f); line(15.5f, 3.5f, 15.5f, 8f)
                 circle(12f, 15.5f, 1.2f, filled = true) }
             "clock" -> { circle(12f, 12f, 8.5f); line(12f, 7.5f, 12f, 12f); line(12f, 12f, 15.5f, 14f) }
+            "person" -> { circle(12f, 8f, 3.8f)
+                path { moveTo(x(5f), x(20.5f))
+                    arcTo(RectF(x(5f), x(13.5f), x(19f), x(27.5f)), 180f, 180f) } }
             else -> circle(12f, 12f, 7f)
         }
     }
@@ -925,6 +928,77 @@ object Store {
     }
     fun saveList(ctx: Context, key: String, items: List<JSONObject>) {
         val arr = JSONArray(); items.forEach { arr.put(it) }; save(ctx, key, arr)
+    }
+}
+
+/**
+ * The user's own name, shown in the Home greeting and Settings preview.
+ * Stored in the same "kd" SharedPreferences as everything else
+ * ("user_name"); "name_prompt_done" remembers that the one-time
+ * first-open question was answered or skipped, so it never nags again.
+ * No name is ever assumed: unset means the greeting has no name.
+ */
+object UserProfile {
+    fun name(ctx: Context): String =
+        Theme.prefs(ctx).getString("user_name", "")?.trim().orEmpty()
+
+    fun setName(ctx: Context, name: String) {
+        Theme.prefs(ctx).edit()
+            .putString("user_name", name.trim())
+            .putBoolean("name_prompt_done", true)
+            .apply()
+    }
+
+    /** Skip / dismiss the one-time question without setting a name. */
+    fun skipNamePrompt(ctx: Context) {
+        Theme.prefs(ctx).edit().putBoolean("name_prompt_done", true).apply()
+    }
+
+    fun shouldAskName(ctx: Context): Boolean =
+        name(ctx).isEmpty() && !Theme.prefs(ctx).getBoolean("name_prompt_done", false)
+}
+
+/**
+ * Ask for the user's name. [firstTime] shows a Skip button and an empty
+ * entry is rejected (Skip is the way out); from Settings an empty entry
+ * clears the name instead. [onDone] runs after save/skip/cancel.
+ */
+fun Activity.askNameDialog(firstTime: Boolean, onDone: () -> Unit) {
+    val field = input("Your name").apply {
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        setText(UserProfile.name(this@askNameDialog))
+        setSelection(text.length)
+        contentDescription = "Your name"
+    }
+    val dialog = AlertDialog.Builder(this)
+        .setTitle(if (firstTime) "Welcome to KD Daily" else "Your name")
+        .setMessage(
+            if (firstTime) "What is your name? It will be shown in the greeting on Home. " +
+                "You can change it anytime in Settings."
+            else "Shown in the greeting on Home. Leave it empty to remove your name."
+        )
+        .setView(dialogField(field))
+        .setPositiveButton("Save", null)
+        .setNegativeButton(if (firstTime) "Skip" else "Cancel") { _, _ ->
+            if (firstTime) UserProfile.skipNamePrompt(this)
+            onDone()
+        }
+        .setOnCancelListener {
+            if (firstTime) UserProfile.skipNamePrompt(this)
+            onDone()
+        }
+        .create()
+    dialog.showValidated {
+        val entered = field.text.toString().trim()
+        if (firstTime && entered.isEmpty()) {
+            toast("Please enter your name, or tap Skip")
+            false
+        } else {
+            UserProfile.setName(this, entered)
+            hapticConfirm()
+            onDone()
+            true
+        }
     }
 }
 
