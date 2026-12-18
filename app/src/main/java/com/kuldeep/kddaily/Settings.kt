@@ -439,19 +439,17 @@ class SettingsActivity : Activity() {
 
         setupChecklist(prefs)
 
-        // ================= Profile =================
-        val profile = Section("Profile")
+        // ================= Appearance =================
+        // "Your name" is one compact row here — no separate Profile section
+        // taking a whole card at the top of Settings.
+        val appearance = Section("Appearance")
         val userName = UserProfile.name(this)
-        profile.add("your name profile greeting home", navRow(
+        appearance.add("your name profile greeting home", navRow(
             "person", "Productivity", "Your name",
             if (userName.isEmpty()) "Not set · shown in the greeting on Home"
             else "$userName · shown in the greeting on Home") {
             askNameDialog(firstTime = false) { show() }
         })
-        renderSection(profile)
-
-        // ================= Appearance =================
-        val appearance = Section("Appearance")
         appearance.add("preview theme colour color appearance", appearancePreview())
 
         val themeMode = Theme.themeMode(this)
