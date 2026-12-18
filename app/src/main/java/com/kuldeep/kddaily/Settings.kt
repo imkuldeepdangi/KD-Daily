@@ -41,7 +41,7 @@ class SettingsActivity : Activity() {
     private var updateDownloadUrl: String? = null
     private var updateTag: String? = null
 
-    companion object { const val VERSION_NAME = "2.2.2" }
+    companion object { const val VERSION_NAME = "2.2.3" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -391,8 +391,36 @@ class SettingsActivity : Activity() {
         addView(label("Preview", 12f, bold = true, color = Theme.sub(this@SettingsActivity)))
         addView(label("Good morning", 13f, color = Theme.sub(this@SettingsActivity))
             .apply { setPadding(0, dp(6), 0, 0) })
-        addView(label(UserProfile.name(this@SettingsActivity).ifEmpty { "Your name" },
-            24f, bold = true).apply { setPadding(0, 0, 0, dp(2)) })
+        // Name + a small edit icon only — no separate "Your name" row
+        // taking space in Settings. The whole line is the tap target.
+        val previewName = UserProfile.name(this@SettingsActivity)
+        addView(LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            isClickable = true; isFocusable = true
+            contentDescription = "Edit your name"
+            addView(label(
+                previewName.ifEmpty { "Your name" }, 24f,
+                bold = previewName.isNotEmpty(),
+                color = if (previewName.isEmpty()) Theme.sub(this@SettingsActivity)
+                        else Theme.text(this@SettingsActivity)).apply {
+                setPadding(0, 0, 0, 0)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            })
+            addView(FrameLayout(this@SettingsActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                addView(IconView(this@SettingsActivity, "edit",
+                    Theme.sub(this@SettingsActivity)).apply {
+                    layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
+                })
+            })
+            setOnClickListener { v ->
+                v.hapticTap()
+                askNameDialog(firstTime = false) { show() }
+            }
+        })
         val previewCard = LinearLayout(this@SettingsActivity).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = rounded(Theme.card(this@SettingsActivity), dp(16).toFloat(),
@@ -440,17 +468,12 @@ class SettingsActivity : Activity() {
         setupChecklist(prefs)
 
         // ================= Appearance =================
-        // "Your name" is one compact row here — no separate Profile section
-        // taking a whole card at the top of Settings.
+        // No "Your name" row at all — the name is edited from the small
+        // pencil icon beside it in the preview below.
         val appearance = Section("Appearance")
-        val userName = UserProfile.name(this)
-        appearance.add("your name profile greeting home", navRow(
-            "person", "Productivity", "Your name",
-            if (userName.isEmpty()) "Not set · shown in the greeting on Home"
-            else "$userName · shown in the greeting on Home") {
-            askNameDialog(firstTime = false) { show() }
-        })
-        appearance.add("preview theme colour color appearance", appearancePreview())
+        appearance.add(
+            "your name profile greeting home edit preview theme colour color appearance",
+            appearancePreview())
 
         val themeMode = Theme.themeMode(this)
         val themeBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
