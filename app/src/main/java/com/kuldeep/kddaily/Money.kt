@@ -134,7 +134,8 @@ class ProgressBarView(ctx: Context, private val fraction: Float) : View(ctx) {
  */
 class ExpenseActivity : Activity() {
     private lateinit var body: LinearLayout
-    private var tab = "Overview"          // Overview | Add | Reports | Manage
+    private var tab = "Overview"          // Overview | Add | Reports
+    private var settingsSection: String? = null // budget|recurring|categories|accounts|csv (from Settings)
     private var entryType = "expense"     // expense | income | transfer
     private var category = "Food"
     private var account = "Cash"
@@ -248,6 +249,7 @@ class ExpenseActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         body = screen("Expense Tracker")
+        settingsSection = intent?.getStringExtra("settings_section")
         account = defaultAccount()
         // Quick-add (home FAB / shortcut): extra "quick_add" opens the Add tab;
         // optional prefills: quick_amount, quick_note, quick_category, quick_income.
@@ -265,7 +267,9 @@ class ExpenseActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent?.getStringExtra("quick_add") != null) {
+        settingsSection = intent?.getStringExtra("settings_section")
+        if (settingsSection != null) show()
+        else if (intent?.getStringExtra("quick_add") != null) {
             quickAdd = true; tab = "Add"; show()
         }
     }
@@ -431,15 +435,15 @@ class ExpenseActivity : Activity() {
     // ---------- UI ----------
     private fun show() {
         body.removeAllViews()
+        if (settingsSection != null) { showManage(settingsSection); return }
         val tabs = flowRow()
-        listOf("Overview", "Add", "Reports", "Manage").forEach { t ->
+        listOf("Overview", "Add", "Reports").forEach { t ->
             tabs.addView(chip(t, tab == t) { tab = t; show() })
         }
         body.addView(tabs)
         when (tab) {
             "Add" -> showAdd()
             "Reports" -> showReports()
-            "Manage" -> showManage()
             else -> showOverview()
         }
     }
@@ -558,44 +562,7 @@ class ExpenseActivity : Activity() {
             c.addView(top)
             if (name == "Credit Card" && bal < 0)
                 c.addView(label("Amount due on card", 12f, color = Theme.sub(this)))
-            c.addView(actionRow(
-                smallBtn("Opening balance") { editOpeningBalance(a) },
-                smallBtn(if (name == defaultAccount()) "Default \u2605" else "Set default") {
-                    prefs().edit().putString("exp_default_account", name).apply()
-                    account = name; show()
-                }.apply {
-                    if (name == defaultAccount()) { isEnabled = false; alpha = 0.55f }
-                }
-            ))
-            c.addView(actionRow(
-                smallBtn(if (a.optBoolean("hidden")) "Unhide" else "Hide") {
-                    val list = accounts()
-                    list.firstOrNull { it.optString("name") == name }
-                        ?.put("hidden", !a.optBoolean("hidden"))
-                    saveAccounts(list); show()
-                },
-                smallBtn("Archive", Theme.danger) {
-                    val list = accounts()
-                    list.firstOrNull { it.optString("name") == name }?.put("archived", true)
-                    saveAccounts(list); show()
-                }
-            ))
             body.addView(c)
-        }
-        val archived = accounts().filter { it.optBoolean("archived") }
-        if (archived.isNotEmpty()) {
-            body.addView(sectionTitle("Archived accounts"))
-            archived.forEach { a ->
-                val name = a.optString("name")
-                val c = card()
-                c.addView(label("$name \u00B7 ${money(balanceOf(name, all))}", 15f, bold = true))
-                c.addView(actionRow(smallBtn("Unarchive") {
-                    val list = accounts()
-                    list.firstOrNull { it.optString("name") == name }?.put("archived", false)
-                    saveAccounts(list); show()
-                }))
-                body.addView(c)
-            }
         }
 
         // Search + filters + entries
@@ -911,49 +878,22 @@ class ExpenseActivity : Activity() {
         }
     }
 
-    private fun showManage() {
+    private fun showManage(section: String?) {
+        // Opened from main Settings > Expense Tracker; only the chosen
+        // management section is shown, so the tool screen stays light.
+        if (section == "budget" || section == null) {
         // Budget settings
         body.addView(sectionTitle("Budget"))
         val budgetCard = card()
         val totalIn = input("Monthly budget total (\u20B9), 0 = off", number = true)
         budgetTotal().let { if (it > 0) totalIn.setText(it.toString()) }
         budgetCard.addView(totalIn)
-        budgetCard.addView(label("Month starts on day (1\u201328, e.g. salary day)",
-            13f, bold = true, color = Theme.sub(this)))
-        val startRow = flowRow()
-        fun renderStartRow() {
-            startRow.removeAllViews()
-            listOf(1, 5, 10, 15, 20, 25, 28).forEach { d ->
-                startRow.addView(chip("$d", monthStart() == d) {
-                    prefs().edit().putInt("exp_month_start", d).apply(); renderStartRow()
-                })
-            }
-        }
-        renderStartRow()
-        budgetCard.addView(startRow)
-        val startIn = input("Custom month-start day (1-28)", number = true)
-        budgetCard.addView(startIn)
-        val alertRow = flowRow()
-        fun renderAlertRow() {
-            alertRow.removeAllViews()
-            val alertsOn = prefs().getBoolean("exp_budget_alerts", true)
-            alertRow.addView(chip("Budget alerts: ${if (alertsOn) "On" else "Off"}", alertsOn) {
-                prefs().edit().putBoolean("exp_budget_alerts", !alertsOn).apply()
-                renderAlertRow()
-            })
-        }
-        renderAlertRow()
-        budgetCard.addView(alertRow)
-        budgetCard.addView(btn("Save budget settings") {
+        budgetCard.addView(btn("Save monthly budget") {
             prefs().edit()
                 .putString("exp_budget_total",
                     (totalIn.text.toString().toDoubleOrNull() ?: 0.0).toString())
                 .apply()
-            startIn.text.toString().toIntOrNull()?.let { d ->
-                if (d in 1..28) prefs().edit().putInt("exp_month_start", d).apply()
-                else toast("Month-start day must be 1 to 28")
-            }
-            toast("Budget settings saved"); show()
+            toast("Monthly budget saved"); show()
         })
         body.addView(budgetCard)
 
@@ -982,6 +922,8 @@ class ExpenseActivity : Activity() {
             body.addView(c)
         }
 
+        }
+        if (section == "recurring" || section == null) {
         // Recurring / planned
         body.addView(sectionTitle("Recurring / planned entries"))
         val recList = recurring()
@@ -1018,6 +960,8 @@ class ExpenseActivity : Activity() {
         }
         body.addView(btn("Add recurring entry", Theme.accent2) { addRecurringDialog() })
 
+        }
+        if (section == "categories" || section == null) {
         // Categories
         body.addView(sectionTitle("Categories"))
         categories().forEach { cat ->
@@ -1103,8 +1047,11 @@ class ExpenseActivity : Activity() {
                 }
         })
 
-        // Accounts add
-        body.addView(sectionTitle("Accounts"))
+        }
+        if (section == "accounts" || section == null) {
+        // Accounts: opening balance, default, hide/archive, add
+        showAccountSettings()
+        body.addView(sectionTitle("Add account"))
         body.addView(btn("Add account", Theme.accent2) {
             val field = input("Account name")
             AlertDialog.Builder(this).setTitle("Add account").setView(dialogField(field))
@@ -1125,6 +1072,8 @@ class ExpenseActivity : Activity() {
                 }
         })
 
+        }
+        if (section == "csv" || section == null) {
         // CSV
         body.addView(sectionTitle("Export / Import (CSV)"))
         body.addView(btn("Export CSV") {
@@ -1154,6 +1103,60 @@ class ExpenseActivity : Activity() {
             try { startActivityForResult(intent, 502) }
             catch (e: Exception) { toast("No file app found: ${e.message}") }
         })
+        }
+    }
+
+    /** Account management, opened from Settings > Expense Tracker > Accounts. */
+    private fun showAccountSettings() {
+        val all = entries()
+        body.addView(sectionTitle("Accounts"))
+        accounts().filter { !it.optBoolean("archived") }.forEach { a ->
+            val name = a.optString("name")
+            val bal = balanceOf(name, all)
+            val c = card()
+            c.addView(label(name +
+                (if (name == defaultAccount()) "  \u2605" else "") +
+                (if (a.optBoolean("hidden")) "  (hidden)" else "") +
+                " \u00B7 ${money(bal)}", 16f, bold = true))
+            c.addView(actionRow(
+                smallBtn("Opening balance") { editOpeningBalance(a) },
+                smallBtn(if (name == defaultAccount()) "Default \u2605" else "Set default") {
+                    prefs().edit().putString("exp_default_account", name).apply()
+                    account = name; show()
+                }.apply {
+                    if (name == defaultAccount()) { isEnabled = false; alpha = 0.55f }
+                }
+            ))
+            c.addView(actionRow(
+                smallBtn(if (a.optBoolean("hidden")) "Unhide" else "Hide") {
+                    val list = accounts()
+                    list.firstOrNull { it.optString("name") == name }
+                        ?.put("hidden", !a.optBoolean("hidden"))
+                    saveAccounts(list); show()
+                },
+                smallBtn("Archive", Theme.danger) {
+                    val list = accounts()
+                    list.firstOrNull { it.optString("name") == name }?.put("archived", true)
+                    saveAccounts(list); show()
+                }
+            ))
+            body.addView(c)
+        }
+        val archived = accounts().filter { it.optBoolean("archived") }
+        if (archived.isNotEmpty()) {
+            body.addView(sectionTitle("Archived accounts"))
+            archived.forEach { a ->
+                val name = a.optString("name")
+                val c = card()
+                c.addView(label("$name \u00B7 ${money(balanceOf(name, all))}", 15f, bold = true))
+                c.addView(actionRow(smallBtn("Unarchive") {
+                    val list = accounts()
+                    list.firstOrNull { it.optString("name") == name }?.put("archived", false)
+                    saveAccounts(list); show()
+                }))
+                body.addView(c)
+            }
+        }
     }
 
     private fun renameCategory(old: String) {

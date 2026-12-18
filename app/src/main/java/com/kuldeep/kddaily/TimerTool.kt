@@ -30,6 +30,7 @@ class TimerActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var body: LinearLayout
     private var mode = "Timer"   // Timer / Pomodoro / Stopwatch
+    private var settingsSection: String? = null
 
     private var display: TextView? = null
     private var statusLine: TextView? = null
@@ -63,7 +64,7 @@ class TimerActivity : Activity() {
                     val signature = signature()
                     if (signature != lastSignature) {
                         lastSignature = signature
-                        show()
+                        if (settingsSection != "presets") show()
                         return
                     }
                 }
@@ -105,10 +106,18 @@ class TimerActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         body = screen("Timer / Stopwatch", "Alarms ring even with the app closed")
+        settingsSection = intent?.getStringExtra("settings_section")
         // Open on the tab that matches whatever is already running.
         if (TimerAlarm.kind(this) == "pomodoro" &&
             TimerAlarm.state(this) != TimerAlarm.IDLE) mode = "Pomodoro"
         loadStopwatch()
+        show()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        settingsSection = intent?.getStringExtra("settings_section")
         show()
     }
 
@@ -132,6 +141,7 @@ class TimerActivity : Activity() {
     }
 
     private fun show() {
+        if (settingsSection == "presets") { showPresetSettings(); return }
         if (mode != "Stopwatch") applyKeepScreenOn(false)
         body.removeAllViews()
         lapsContainer = null
@@ -228,34 +238,11 @@ class TimerActivity : Activity() {
                     smallBtn("Start") {
                         TimerAlarm.startTimer(this, secs * 1000, name)
                         lastSignature = signature(); show()
-                    },
-                    smallBtn("Delete", Theme.danger) {
-                        Store.saveList(this, "timer_presets",
-                            Store.list(this, "timer_presets")
-                                .filter { it.optLong("id") != preset.optLong("id") })
-                        show()
                     }
                 ))
                 body.addView(c)
             }
         }
-        val presetNameIn = input("Preset name, e.g. Tea 3 min")
-        body.addView(presetNameIn)
-        body.addView(smallBtn("Save minutes above as a preset", Theme.accent2) {
-            val secs = inputSeconds(minutesIn, secondsIn)
-            val name = presetNameIn.text.toString().trim()
-            if (secs <= 0) toast("Enter the minutes first")
-            else if (name.isEmpty()) toast("Give the preset a name")
-            else {
-                val all = Store.list(this, "timer_presets")
-                all.add(JSONObject().apply {
-                    put("id", System.currentTimeMillis()); put("name", name); put("seconds", secs)
-                })
-                Store.saveList(this, "timer_presets", all)
-                toast("Preset saved"); show()
-            }
-        })
-
         body.addView(sectionTitle("Controls"))
         body.addView(actionRow(
             smallBtn("Start") {
@@ -293,7 +280,54 @@ class TimerActivity : Activity() {
             smallBtn("-1 min", Theme.accent2) { minusOneMinute() },
             smallBtn("Silence alarm") { silenceAlarm() }
         ))
-        buildAlarmSettings()
+    }
+
+    /** Preset management, opened from Settings > Timer / Stopwatch. */
+    private fun showPresetSettings() {
+        applyKeepScreenOn(false)
+        body.removeAllViews()
+        body.addView(sectionTitle("My presets"))
+        val saved = Store.list(this, "timer_presets")
+        if (saved.isEmpty()) body.addView(emptyState("timer", "No presets yet", ""))
+        saved.forEach { preset ->
+            val name = preset.optString("name")
+            val secs = preset.optLong("seconds")
+            val c = card()
+            c.addView(row(
+                label("$name — ${TimerAlarm.formatMs(secs * 1000)}", 15f, bold = true).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                },
+                smallBtn("Delete", Theme.danger) {
+                    Store.saveList(this, "timer_presets",
+                        Store.list(this, "timer_presets")
+                            .filter { it.optLong("id") != preset.optLong("id") })
+                    show()
+                }
+            ))
+            body.addView(c)
+        }
+        val nameIn = input("Preset name, e.g. Tea 3 min")
+        val minutesIn = input("Minutes", number = true)
+        val secondsIn = input("Seconds", number = true)
+        body.addView(nameIn)
+        body.addView(row(
+            minutesIn.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(8) } },
+            secondsIn.apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        ))
+        body.addView(btn("Save preset", Theme.accent2) {
+            val secs = inputSeconds(minutesIn, secondsIn)
+            val name = nameIn.text.toString().trim()
+            if (secs <= 0) toast("Enter the minutes first")
+            else if (name.isEmpty()) toast("Give the preset a name")
+            else {
+                val all = Store.list(this, "timer_presets")
+                all.add(JSONObject().apply {
+                    put("id", System.currentTimeMillis()); put("name", name); put("seconds", secs)
+                })
+                Store.saveList(this, "timer_presets", all)
+                toast("Preset saved"); show()
+            }
+        })
     }
 
     private fun inputSeconds(minutesIn: EditText, secondsIn: EditText): Long {
@@ -341,31 +375,6 @@ class TimerActivity : Activity() {
             }
             else -> toast("No timer running")
         }
-    }
-
-    private fun buildAlarmSettings() {
-        body.addView(sectionTitle("Alarm"))
-        val c = card()
-        val prefs = getSharedPreferences("kd", Context.MODE_PRIVATE)
-        val vibrate = prefs.getBoolean("vibrate", true)
-        c.addView(label("Vibration", 15f, bold = true))
-        val vibRow = flowRow()
-        vibRow.addView(chip("On", vibrate) {
-            prefs.edit().putBoolean("vibrate", true).apply(); show()
-        })
-        vibRow.addView(chip("Off", !vibrate) {
-            prefs.edit().putBoolean("vibrate", false).apply(); show()
-        })
-        c.addView(vibRow)
-        c.addView(label("Alarm sound stops by itself after", 15f, bold = true))
-        val stopRow = flowRow()
-        listOf(30 to "30 sec", 60 to "1 min", 0 to "Until stopped").forEach { (value, name) ->
-            stopRow.addView(chip(name, TimerAlarm.alarmAutoStopSec(this) == value) {
-                TimerAlarm.setAlarmAutoStopSec(this, value); show()
-            })
-        }
-        c.addView(stopRow)
-        body.addView(c)
     }
 
     // ------------------------------------------------------------- Pomodoro
@@ -421,36 +430,6 @@ class TimerActivity : Activity() {
             smallBtn("Silence alarm") { silenceAlarm() }
         ))
 
-        body.addView(sectionTitle("Pomodoro settings"))
-        val focusIn = input("Focus minutes", number = true)
-            .apply { setText(TimerAlarm.pomoFocusMin(this@TimerActivity).toString()) }
-        val shortIn = input("Short break minutes", number = true)
-            .apply { setText(TimerAlarm.pomoShortMin(this@TimerActivity).toString()) }
-        val longIn = input("Long break minutes", number = true)
-            .apply { setText(TimerAlarm.pomoLongMin(this@TimerActivity).toString()) }
-        val cyclesIn = input("Focus sessions before long break", number = true)
-            .apply { setText(TimerAlarm.pomoCycles(this@TimerActivity).toString()) }
-        body.addView(focusIn); body.addView(shortIn); body.addView(longIn); body.addView(cyclesIn)
-        var autoStart = TimerAlarm.pomoAutoStart(this)
-        val autoRow = flowRow()
-        fun renderAuto() {
-            autoRow.removeAllViews()
-            autoRow.addView(chip("Auto-start next phase", autoStart) {
-                autoStart = !autoStart; renderAuto()
-            })
-        }
-        renderAuto()
-        body.addView(autoRow)
-        body.addView(btn("Save Pomodoro settings") {
-            TimerAlarm.savePomoSettings(this,
-                focusIn.text.toString().toIntOrNull() ?: 25,
-                shortIn.text.toString().toIntOrNull() ?: 5,
-                longIn.text.toString().toIntOrNull() ?: 15,
-                cyclesIn.text.toString().toIntOrNull() ?: 4,
-                autoStart)
-            toast("Pomodoro settings saved"); show()
-        })
-        buildAlarmSettings()
     }
 
     // ------------------------------------------------------------ Stopwatch
@@ -514,23 +493,7 @@ class TimerActivity : Activity() {
                 saveStopwatch(); show()
             }
         ))
-        val optRow = flowRow()
-        var keepOn = prefs.getBoolean("sw_keep_screen_on", false)
-        fun renderOpts() {
-            optRow.removeAllViews()
-            optRow.addView(chip("Keep screen on", keepOn) {
-                keepOn = !keepOn
-                prefs.edit().putBoolean("sw_keep_screen_on", keepOn).apply()
-                applyKeepScreenOn(keepOn); renderOpts()
-            })
-            val lapVib = prefs.getBoolean("sw_lap_vibrate", false)
-            optRow.addView(chip("Vibrate on lap", lapVib) {
-                prefs.edit().putBoolean("sw_lap_vibrate", !lapVib).apply(); renderOpts()
-            })
-        }
-        renderOpts()
-        applyKeepScreenOn(keepOn)
-        body.addView(optRow)
+        applyKeepScreenOn(prefs.getBoolean("sw_keep_screen_on", false))
 
         if (swLaps.isNotEmpty()) {
             body.addView(sectionTitle("Laps (${swLaps.size})"))

@@ -28,7 +28,7 @@ sed 's|<manifest xmlns:android|<manifest package="com.kuldeep.kddaily" xmlns:and
   --manifest "$OUT/AndroidManifest.xml" \
   --java "$OUT/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
-  --version-code 9 --version-name 2.2.1 \
+  --version-code 10 --version-name 2.2.2 \
   "$OUT/res.zip"
 
 echo "== kotlinc =="
@@ -55,7 +55,7 @@ if [ "${KD_RELEASE_SIGNING:-0}" = "1" ]; then
     --ks-pass "pass:$KD_KEYSTORE_PASSWORD" \
     --ks-key-alias "$KD_KEY_ALIAS" \
     --key-pass "pass:$KD_KEY_PASSWORD" \
-    --out KD-Daily-v2.2.1.apk aligned.apk
+    --out KD-Daily-v2.2.2.apk aligned.apk
 else
   # The debug keystore lives in signing/ (gitignored) so every test build is
   # signed with the same key and installs over the previous one.
@@ -68,7 +68,7 @@ else
       -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
   fi
   "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android \
-    --key-pass pass:android --out KD-Daily-v2.2.1.apk aligned.apk
+    --key-pass pass:android --out KD-Daily-v2.2.2.apk aligned.apk
 fi
-"$BT/apksigner" verify --verbose KD-Daily-v2.2.1.apk | head -5
-ls -la KD-Daily-v2.2.1.apk
+"$BT/apksigner" verify --verbose KD-Daily-v2.2.2.apk | head -5
+ls -la KD-Daily-v2.2.2.apk

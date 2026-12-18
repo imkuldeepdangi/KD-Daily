@@ -201,6 +201,7 @@ class VaultActivity : Activity() {
     private var searchText = ""
     private var filter = "All"          // All / Favourites / Issues / a tag name
     private var sortRecent = false
+    private var settingsSection: String? = null
     private var editingId: Long = -1L
 
     private val handler = Handler(Looper.getMainLooper())
@@ -224,8 +225,18 @@ class VaultActivity : Activity() {
         super.onCreate(savedInstanceState)
         Security.applyFlagSecure(this)
         body = screen("Password Wallet", "Auto-save and auto-fill, locked with fingerprint or PIN")
+        settingsSection = intent?.getStringExtra("settings_section")
+        sortRecent = getSharedPreferences("kd", Context.MODE_PRIVATE)
+            .getBoolean("vault_sort_recent", false)
         showLocked()
         unlock()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        settingsSection = intent?.getStringExtra("settings_section")
+        if (unlocked) show()
     }
 
     override fun onUserInteraction() {
@@ -346,17 +357,27 @@ class VaultActivity : Activity() {
         if (!unlocked) return
         totpViews.clear()
         body.removeAllViews()
+        sortRecent = getSharedPreferences("kd", Context.MODE_PRIVATE)
+            .getBoolean("vault_sort_recent", false)
+
+        // Management sections opened from main Settings > Password Wallet.
+        // They still sit behind the same unlock as the passwords.
+        when (settingsSection) {
+            "health" -> { buildHealthSection(); return }
+            "backup" -> { buildBackupSection(); return }
+            "never_save" -> { buildNeverSaveSection(); return }
+        }
 
         val am = getSystemService(AutofillManager::class.java)
         val enabled = am != null && am.hasEnabledAutofillServices()
-        val status = card()
-        status.addView(label(
-            if (enabled) "Auto-fill is ON. On a login screen your saved password can be filled in after unlock, and new logins will offer to save."
-            else "Auto-fill is not ON yet. Tap the button below and choose 'KD Daily Password Wallet' in Settings. It is a one-time setup.",
-            14f
-        ))
-        body.addView(status)
         if (!enabled) {
+            val status = card()
+            status.addView(label(
+                "Auto-fill is not ON yet. Tap the button below and choose " +
+                    "'KD Daily Password Wallet' in Settings. It is a one-time setup.",
+                14f
+            ))
+            body.addView(status)
             body.addView(btn("Turn on auto-fill (opens Settings)") {
                 externalFlowInFlight = true
                 try {
@@ -371,10 +392,6 @@ class VaultActivity : Activity() {
 
         buildEntryForm()
         buildListSection()
-        buildHealthSection()
-        buildSecuritySection()
-        buildBackupSection()
-        buildNeverSaveSection()
     }
 
     private fun buildEntryForm() {
@@ -576,9 +593,6 @@ class VaultActivity : Activity() {
             allTags().forEach { tag ->
                 chips.addView(chip(tag, filter == tag) { filter = tag; renderChips(); renderList() })
             }
-            chips.addView(chip(if (sortRecent) "Sort: Recent" else "Sort: Name", sortRecent) {
-                sortRecent = !sortRecent; renderChips(); renderList()
-            })
         }
 
         searchIn.addTextChangedListener(object : TextWatcher {
@@ -702,43 +716,8 @@ class VaultActivity : Activity() {
                 c.addView(label("• ${issue.label}: ${issue.problem}", 14f, color = Theme.sub(this)))
             }
             if (issues.size > 10) c.addView(label("…and ${issues.size - 10} more", 14f, color = Theme.sub(this)))
-            c.addView(smallBtn("Show entries with issues") { filter = "Issues"; show(); body.scrollParentToTop() })
+            c.addView(smallBtn("Show entries with issues") { settingsSection = null; filter = "Issues"; show(); body.scrollParentToTop() })
         }
-        body.addView(c)
-    }
-
-    private fun buildSecuritySection() {
-        body.addView(sectionTitle("Security settings"))
-        val c = card()
-        c.addView(label("Auto-lock Wallet", 15f, bold = true))
-        val lockRow = flowRow()
-        fun renderLockRow() {
-            lockRow.removeAllViews()
-            listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min", 15 to "15 min",
-                30 to "30 min", -1 to "Never").forEach { (value, name) ->
-                lockRow.addView(chip(name, Security.autoLockMinutes(this) == value) {
-                    Security.setAutoLockMinutes(this, value); renderLockRow()
-                })
-            }
-        }
-        renderLockRow()
-        c.addView(lockRow)
-        c.addView(label("Screenshots and recents preview are blocked on Wallet screens. " +
-            "Repeated failed unlocks add a growing wait.", 13f, color = Theme.sub(this)))
-        c.addView(label("Clear copied passwords from clipboard", 15f, bold = true))
-        val clipRow = flowRow()
-        fun renderClipRow() {
-            clipRow.removeAllViews()
-            listOf(15 to "15 sec", 30 to "30 sec", 60 to "60 sec", 0 to "Never")
-                .forEach { (value, name) ->
-                    clipRow.addView(chip(name, Security.clipClearSeconds(this) == value) {
-                        Security.setClipClearSeconds(this, value); renderClipRow()
-                    })
-                }
-        }
-        renderClipRow()
-        c.addView(clipRow)
-        c.addView(smallBtn("Lock now", Theme.danger) { lockNow() })
         body.addView(c)
     }
 

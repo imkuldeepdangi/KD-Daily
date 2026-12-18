@@ -631,36 +631,26 @@ class ScreenRecordActivity : Activity() {
         ScreenRecordService.lastNote?.let {
             body.addView(label(it, 14f, color = Theme.sub(this)))
         }
+        val quality = SCREEN_QUALITIES[ScreenRecPrefs.qualityIndex(this)]
+        val modeName = when (mode) {
+            ScreenAudioMode.BOTH -> "Internal + Mic"
+            ScreenAudioMode.INTERNAL -> "Internal only"
+            ScreenAudioMode.MIC -> "Microphone only"
+            ScreenAudioMode.NONE -> "No audio"
+        }
+        body.addView(label(
+            "$modeName \u00B7 ${quality.name} ${quality.longEdge}p \u00B7 " +
+                "change in Settings \u2192 Screen Recording",
+            13f, color = Theme.sub(this)))
         body.addView(label("Android will ask for permission — tap 'Start now'.",
             13f, color = Theme.sub(this)))
-
-        body.addView(sectionTitle("Audio"))
-        val modeRow = flowRow()
-        val internalSupported = Build.VERSION.SDK_INT >= 29
-        listOf(
-            ScreenAudioMode.BOTH to "Internal + Mic",
-            ScreenAudioMode.INTERNAL to "Internal only",
-            ScreenAudioMode.MIC to "Microphone only",
-            ScreenAudioMode.NONE to "No audio"
-        ).forEach { (value, name) ->
-            val needsInternal = value == ScreenAudioMode.BOTH || value == ScreenAudioMode.INTERNAL
-            val chipView = chip(name, mode == value) {
-                ScreenRecPrefs.setMode(this, value)
-                stopMicTest(); show(); maybeStartMicTest()
-            }
-            if (needsInternal && !internalSupported) {
-                chipView.isEnabled = false
-                chipView.alpha = 0.4f
-            }
-            modeRow.addView(chipView)
-        }
-        body.addView(modeRow)
-        if (!internalSupported) {
+        if (Build.VERSION.SDK_INT < 29) {
             body.addView(label("Internal audio needs Android 10 or newer, so it is " +
                 "off on this phone. Microphone and No audio still work.",
                 13f, color = Theme.sub(this)))
         }
 
+        // Live mic level only; audio/quality settings live in main Settings.
         val meterCard = card()
         meterCard.addView(label("Microphone level", 14f, bold = true))
         micMeter = LevelMeterView(this).apply {
@@ -675,89 +665,13 @@ class ScreenRecordActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 58)
             })
         }
-        meterCard.addView(label("Internal audio level", 14f, bold = true))
-        internalMeter = LevelMeterView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(10)).apply { bottomMargin = dp(8) }
-            enabledMeter = false
+        if (mode == ScreenAudioMode.INTERNAL || mode == ScreenAudioMode.BOTH) {
+            meterCard.addView(label(
+                "Internal level shows live while recording. If it never moves, " +
+                    "that app is blocking its sound from being captured.",
+                13f, color = Theme.sub(this)))
         }
-        meterCard.addView(internalMeter)
-        meterCard.addView(label("Internal level can only be measured while recording " +
-            "(Android needs the screen-capture permission first). It will show live " +
-            "on this screen and in the recording controls.",
-            13f, color = Theme.sub(this)))
         body.addView(meterCard)
-
-        // Volume sliders
-        val volCard = card()
-        volCard.addView(label("Microphone volume: ${ScreenRecPrefs.micVol(this)}%", 14f, bold = true))
-        val micVolLabel = volCard.getChildAt(0) as TextView
-        volCard.addView(SeekBar(this).apply {
-            max = 150; progress = ScreenRecPrefs.micVol(this@ScreenRecordActivity)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    micVolLabel.text = "Microphone volume: $progress%"
-                    ScreenRecPrefs.setMicVol(this@ScreenRecordActivity, progress)
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-        volCard.addView(label("Internal volume: ${ScreenRecPrefs.internalVol(this)}%", 14f, bold = true))
-        val intVolLabel = volCard.getChildAt(2) as TextView
-        volCard.addView(SeekBar(this).apply {
-            max = 150; progress = ScreenRecPrefs.internalVol(this@ScreenRecordActivity)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    intVolLabel.text = "Internal volume: $progress%"
-                    ScreenRecPrefs.setInternalVol(this@ScreenRecordActivity, progress)
-                }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
-            })
-        })
-        val echoRow = flowRow()
-        echoRow.addView(chip("Echo reduction", ScreenRecPrefs.echoReduction(this)) {
-            ScreenRecPrefs.setEchoReduction(this, !ScreenRecPrefs.echoReduction(this)); show()
-        })
-        echoRow.addView(chip("3-second countdown", ScreenRecPrefs.countdown(this)) {
-            ScreenRecPrefs.setCountdown(this, !ScreenRecPrefs.countdown(this)); show()
-        })
-        volCard.addView(echoRow)
-        body.addView(volCard)
-
-        body.addView(sectionTitle("Quality"))
-        val qualityRow = flowRow()
-        SCREEN_QUALITIES.forEachIndexed { index, quality ->
-            val mbPerMin = (quality.bitrate + ScreenRecPrefs.audioBitrate(this)) *
-                60.0 / 8.0 / 1_000_000.0
-            qualityRow.addView(chip(
-                "${quality.name} · ${quality.longEdge}p · ${quality.fps}fps · " +
-                    "%.0f MB/min".format(mbPerMin),
-                ScreenRecPrefs.qualityIndex(this) == index) {
-                ScreenRecPrefs.setQualityIndex(this, index); show()
-            })
-        }
-        body.addView(qualityRow)
-        val audioRow = flowRow()
-        listOf(96_000 to "Audio 96 kbps", 128_000 to "Audio 128 kbps",
-            192_000 to "Audio 192 kbps").forEach { (bps, name) ->
-            audioRow.addView(chip(name, ScreenRecPrefs.audioBitrate(this) == bps) {
-                ScreenRecPrefs.setAudioBitrate(this, bps); show()
-            })
-        }
-        body.addView(audioRow)
-
-        val limits = card()
-        limits.addView(label("Good to know", 15f, bold = true))
-        limits.addView(label(
-            "• Some apps (banking, DRM video) block internal audio and screen " +
-                "capture — their sound will be silent and the picture may be black. " +
-                "There is no workaround.\n" +
-                "• Calls, alarms and notification sounds are not captured.\n" +
-                "• On speaker, the phone's sound can echo back into the microphone. " +
-                "Echo reduction helps on some phones; headphones are the reliable fix.",
-            13f, color = Theme.sub(this)))
-        body.addView(limits)
     }
 
     private fun buildRecordingsList() {

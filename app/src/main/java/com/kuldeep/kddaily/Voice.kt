@@ -462,6 +462,7 @@ class RecorderActivity : Activity() {
     }
 
     private fun recordings(): List<File> {
+        sortBy = prefs().getString("voice_sort", "Date") ?: "Date"
         val exts = setOf("m4a", "mp3", "aac", "3gp", "wav", "ogg")
         val files = VoiceEngine.dir(this).listFiles()
             ?.filter { it.extension.lowercase() in exts && it.length() > 0 }
@@ -538,24 +539,6 @@ class RecorderActivity : Activity() {
                 "(notification has Pause/Stop).", 13f, color = Theme.sub(this)))
         } else {
             body.addView(btn("Start recording") { startRecording() })
-            // Quality presets
-            body.addView(label("Quality", 13f, bold = true, color = Theme.sub(this)))
-            val qRow = flowRow()
-            listOf(64000 to "Voice 64 kbps", 128000 to "Balanced 128 kbps",
-                256000 to "High 256 kbps").forEach { (rate, name) ->
-                qRow.addView(chip(name, bitRate() == rate) {
-                    prefs().edit().putInt("voice_bitrate", rate).apply(); show()
-                })
-            }
-            body.addView(qRow)
-            val chRow = flowRow()
-            chRow.addView(chip("Mono", channels() == 1) {
-                prefs().edit().putInt("voice_channels", 1).apply(); show()
-            })
-            chRow.addView(chip("Stereo", channels() == 2) {
-                prefs().edit().putInt("voice_channels", 2).apply(); show()
-            })
-            body.addView(chRow)
         }
 
         // Search + sort (list re-renders alone so typing keeps focus)
@@ -564,13 +547,6 @@ class RecorderActivity : Activity() {
         searchIn.setText(searchQuery)
         searchIn.setSelection(searchIn.text.length)
         body.addView(searchIn)
-        val sortRow = flowRow()
-        listOf("Date", "Name", "Duration", "Size").forEach { s ->
-            sortRow.addView(chip("Sort: $s", sortBy == s) {
-                sortBy = s; prefs().edit().putString("voice_sort", s).apply(); show()
-            })
-        }
-        body.addView(sortRow)
         val listWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(listWrap)
         fun renderList() {

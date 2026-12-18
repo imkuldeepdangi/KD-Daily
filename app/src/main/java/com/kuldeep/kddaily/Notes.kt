@@ -69,6 +69,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
     private var unlocking = false
     private var externalFlow = false // our own document picker / share sheet
     private var pendingQuickAdd: String? = null
+    private var settingsSection: String? = null
     private var pendingQuickText: String? = null
 
     // List state
@@ -102,6 +103,7 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
         )
         pendingQuickAdd = intent?.getStringExtra("quick_add")
         pendingQuickText = intent?.getStringExtra("quick_add_text")
+        settingsSection = intent?.getStringExtra("settings_section")
         if (secure) {
             showLocked()
             unlockThenShow()
@@ -117,7 +119,9 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
         setIntent(intent)
         pendingQuickAdd = intent?.getStringExtra("quick_add")
         pendingQuickText = intent?.getStringExtra("quick_add_text")
-        if (!secure || unlocked) consumeQuickAdd()
+        settingsSection = intent?.getStringExtra("settings_section")
+        if (secure && unlocked && settingsSection == "backup") showList()
+        else if (!secure || unlocked) consumeQuickAdd()
     }
 
     private fun consumeQuickAdd() {
@@ -329,6 +333,18 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
     private fun showList() {
         draftNote = null
         body.removeAllViews()
+        if (secure && settingsSection == "backup") {
+            body.addView(sectionTitle("Encrypted export / import"))
+            body.addView(label(
+                "Export creates an encrypted file. Import merges notes from an encrypted file.",
+                14f, color = Theme.sub(this)))
+            body.addView(actionRow(
+                smallBtn("Export (encrypted)") { exportDialog() },
+                smallBtn("Import") { importPicker() }
+            ))
+            body.addView(actionRow(smallBtn("Lock now", Theme.danger) { lockNow() }))
+            return
+        }
 
         val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         topRow.addView(btn("New note") { openEditor(null) }.apply {
@@ -348,15 +364,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val langChipHolder = LinearLayout(this)
-            fun renderLang() {
-                langChipHolder.removeAllViews()
-                langChipHolder.addView(chip(voiceLangLabel(), true) {
-                    cycleVoiceLang(); renderLang()
-                })
-            }
-            renderLang()
-            voiceRow.addView(langChipHolder)
             voiceRow.addView(smallBtn("Voice note", Theme.accent2) { startVoice(inEditor = false) })
             body.addView(voiceRow)
             voiceStatus = label("", 14f, color = Theme.sub(this))
@@ -364,8 +371,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
             body.addView(voiceStatus)
         } else {
             body.addView(actionRow(
-                smallBtn("Export (encrypted)") { exportDialog() },
-                smallBtn("Import") { importPicker() },
                 smallBtn("Lock now", Theme.danger) { lockNow() }
             ))
         }
@@ -405,11 +410,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
                     filter = value; renderChips(); renderList()
                 })
             }
-        row1.addView(chip(sortLabel(), false) { sortDialog() })
-        row1.addView(chip(if (isGrid()) "Grid view" else "List view", false) {
-            prefs.edit().putString("notes_view", if (isGrid()) "list" else "grid").apply()
-            renderChips(); renderList()
-        })
         holder.addView(row1)
 
         val labels = notes.filter { it.optLong("trashedAt", 0) == 0L }
@@ -430,24 +430,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
     }
 
     private fun isGrid(): Boolean = prefs.getString("notes_view", "list") == "grid"
-
-    private fun sortLabel(): String = "Sort: " + when (prefs.getString("notes_sort", "updated")) {
-        "created" -> "Created"
-        "title" -> "Title"
-        else -> "Updated"
-    }
-
-    private fun sortDialog() {
-        val options = listOf("updated" to "Recently updated",
-            "created" to "Recently created", "title" to "Title A-Z")
-        AlertDialog.Builder(this)
-            .setTitle("Sort notes")
-            .setItems(options.map { it.second }.toTypedArray()) { _, which ->
-                prefs.edit().putString("notes_sort", options[which].first).apply()
-                renderChips(); renderList()
-            }
-            .show()
-    }
 
     private fun matchesQuery(n: JSONObject): Boolean {
         if (query.isBlank()) return true
@@ -982,15 +964,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val langHolder = LinearLayout(this)
-            fun renderLang() {
-                langHolder.removeAllViews()
-                langHolder.addView(chip(voiceLangLabel(), true) {
-                    cycleVoiceLang(); renderLang()
-                })
-            }
-            renderLang()
-            voiceRow.addView(langHolder)
             voiceRow.addView(smallBtn("Voice", Theme.accent2) { startVoice(inEditor = true) })
             body.addView(voiceRow)
             voiceStatus = label("", 14f, color = Theme.sub(this))
@@ -1321,21 +1294,6 @@ abstract class NotesBase(private val secure: Boolean) : Activity() {
     // --------------------------------------------------------------- voice ----
 
     private fun voiceLang(): String = prefs.getString("notes_voice_lang", "auto") ?: "auto"
-
-    private fun voiceLangLabel(): String = "Voice: " + when (voiceLang()) {
-        "en-IN" -> "English (India)"
-        "hi-IN" -> "Hindi (India)"
-        else -> "Auto"
-    }
-
-    private fun cycleVoiceLang() {
-        val next = when (voiceLang()) {
-            "auto" -> "en-IN"
-            "en-IN" -> "hi-IN"
-            else -> "auto"
-        }
-        prefs.edit().putString("notes_voice_lang", next).apply()
-    }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>,
                                             grantResults: IntArray) {

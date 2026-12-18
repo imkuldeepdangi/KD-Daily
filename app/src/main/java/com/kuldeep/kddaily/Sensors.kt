@@ -141,45 +141,6 @@ class LevelActivity : Activity(), SensorEventListener {
                     hold = !hold; renderControls()
                 }
             ))
-            controls.addView(label("Tolerance (green + vibration inside)",
-                13f, bold = true, color = Theme.sub(this)))
-            val tolRow = flowRow()
-            listOf(0.5, 1.0, 2.0).forEach { t ->
-                tolRow.addView(chip("$t\u00B0", tolerance() == t) {
-                    prefs().edit().putString("level_tolerance", t.toString()).apply()
-                    renderControls(); updateDisplay()
-                })
-            }
-            controls.addView(tolRow)
-            controls.addView(label("Unit", 13f, bold = true, color = Theme.sub(this)))
-            val unitRow = flowRow()
-            listOf("deg" to "Degrees \u00B0", "pct" to "Percent %",
-                "mmm" to "mm per metre").forEach { (value, name) ->
-                unitRow.addView(chip(name, unit() == value) {
-                    prefs().edit().putString("level_unit", value).apply()
-                    renderControls(); updateDisplay()
-                })
-            }
-            controls.addView(unitRow)
-            controls.addView(label("Smoothing", 13f, bold = true,
-                color = Theme.sub(this)))
-            controls.addView(SeekBar(this).apply {
-                max = 95; progress = smoothing()
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        if (fromUser) prefs().edit().putInt("level_smoothing", p).apply()
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
-                })
-            })
-            val keepOn = prefs().getBoolean("level_keep_on", true)
-            val keepRow = flowRow()
-            keepRow.addView(chip("Keep screen on: ${if (keepOn) "On" else "Off"}", keepOn) {
-                prefs().edit().putBoolean("level_keep_on", !keepOn).apply()
-                applyKeepOn(); renderControls()
-            })
-            controls.addView(keepRow)
             val calibrated = prefs().contains("level_cal_x") ||
                 prefs().contains("level_cal_edge")
             controls.addView(label(
@@ -474,15 +435,6 @@ class RulerActivity : Activity() {
 
         fun renderControls() {
             controls.removeAllViews()
-            val unitRow = flowRow()
-            listOf("mm" to "mm", "cm" to "cm", "in" to "inch",
-                "frac" to "inch fraction").forEach { (value, name) ->
-                unitRow.addView(chip(name, unit() == value) {
-                    prefs().edit().putString("ruler_unit", value).apply()
-                    renderControls(); updateReadout()
-                })
-            }
-            controls.addView(unitRow)
             controls.addView(actionRow(
                 smallBtn("-0.1 mm") { rulerView.fineAdjust(-0.1f) },
                 smallBtn("+0.1 mm") { rulerView.fineAdjust(0.1f) },
@@ -559,6 +511,11 @@ class RulerActivity : Activity() {
         }
         renderControls()
         updateReadout()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::rulerView.isInitialized) updateReadout()
     }
 
     private fun formatDistance(mm: Float): String = when (unit()) {
@@ -747,58 +704,6 @@ class SpeedActivity : Activity(), LocationListener {
                     renderControls(); updateStats()
                 }
             ))
-            val unitRow = flowRow()
-            unitRow.addView(chip("km/h", !useMph()) {
-                prefs().edit().putString("speed_unit", "kmh").apply()
-                unitLabel.text = unitName(); renderControls(); updateDisplay()
-            })
-            unitRow.addView(chip("mph", useMph()) {
-                prefs().edit().putString("speed_unit", "mph").apply()
-                unitLabel.text = unitName(); renderControls(); updateDisplay()
-            })
-            val hud = prefs().getBoolean("speed_hud", false)
-            unitRow.addView(chip("HUD mirror: ${if (hud) "On" else "Off"}", hud) {
-                prefs().edit().putBoolean("speed_hud", !hud).apply()
-                applyHud(); renderControls()
-            })
-            controls.addView(unitRow)
-
-            controls.addView(label("Overspeed alert limit (km/h, 0 = off)",
-                13f, bold = true, color = Theme.sub(this)))
-            val limitRow = flowRow()
-            listOf(0, 40, 60, 80, 100, 120).forEach { limit ->
-                limitRow.addView(chip(
-                    if (limit == 0) "Off" else "$limit", limitKmh() == limit) {
-                    prefs().edit().putInt("speed_limit", limit).apply()
-                    renderControls(); updateDisplay()
-                })
-            }
-            controls.addView(limitRow)
-
-            controls.addView(label("Smoothing", 13f, bold = true,
-                color = Theme.sub(this)))
-            controls.addView(SeekBar(this).apply {
-                max = 90
-                progress = prefs().getInt("speed_smoothing", 40)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        if (fromUser) prefs().edit().putInt("speed_smoothing", p).apply()
-                    }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
-                })
-            })
-            val keepOn = prefs().getBoolean("speed_keep_on", true)
-            val keepRow = flowRow()
-            keepRow.addView(chip("Keep screen on: ${if (keepOn) "On" else "Off"}", keepOn) {
-                prefs().edit().putBoolean("speed_keep_on", !keepOn).apply()
-                applyKeepOn(); renderControls()
-            })
-            controls.addView(keepRow)
-            controls.addView(label(
-                "Works only while this screen is open (foreground). " +
-                    "HUD mode mirrors the display for windshield reflection.",
-                13f, color = Theme.sub(this)))
         }
         renderControls()
         lm = getSystemService(LocationManager::class.java)
@@ -859,6 +764,8 @@ class SpeedActivity : Activity(), LocationListener {
     override fun onResume() {
         super.onResume()
         applyKeepOn()
+        applyHud()
+        if (::unitLabel.isInitialized) unitLabel.text = unitName()
         handler.removeCallbacks(ticker)
         handler.post(ticker)
         startGps()

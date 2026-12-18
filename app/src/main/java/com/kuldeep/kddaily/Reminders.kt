@@ -243,10 +243,6 @@ class TodoActivity : Activity() {
                 view = value; renderTaskChips(); renderTasks()
             })
         }
-        row.addView(chip("Sort: " + when (prefs.getString("tasks_sort", "due")) {
-            "priority" -> "Priority"; "title" -> "Title"; "created" -> "Newest"
-            else -> "Due date"
-        }, false) { taskSortDialog() })
         holder.addView(row)
 
         val cats = knownCategories()
@@ -1027,11 +1023,13 @@ class BillActivity : Activity() {
     private lateinit var body: LinearLayout
     private var tab = "bills" // bills | birthdays
     private var filter = "all" // all | overdue | today | upcoming | paid
+    private var settingsSection: String? = null
     private val prefs get() = getSharedPreferences("kd", Context.MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         body = screen("Bill / Birthday Reminder")
+        settingsSection = intent?.getStringExtra("settings_section")
         TaskBillScheduler.rescheduleAll(this)
         show()
         consumeQuickAdd(intent)
@@ -1040,7 +1038,8 @@ class BillActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        consumeQuickAdd(intent)
+        settingsSection = intent?.getStringExtra("settings_section")
+        if (settingsSection == "feb29") show() else consumeQuickAdd(intent)
     }
 
     private fun consumeQuickAdd(intent: Intent?) {
@@ -1052,6 +1051,21 @@ class BillActivity : Activity() {
 
     private fun show() {
         body.removeAllViews()
+        if (settingsSection == "feb29") {
+            body.addView(sectionTitle("29 Feb birthdays"))
+            body.addView(label(
+                "In non-leap years, celebrate 29 Feb birthdays on:",
+                14f, color = Theme.sub(this)))
+            val febRow = flowRow()
+            febRow.addView(chip("28 Feb", feb29Pref(this) == "feb28") {
+                setFeb29Pref("feb28"); show()
+            })
+            febRow.addView(chip("1 Mar", feb29Pref(this) == "mar1") {
+                setFeb29Pref("mar1"); show()
+            })
+            body.addView(febRow)
+            return
+        }
         val items = loadBills(this)
         val bills = items.filter { !isBirthday(it) }
         val birthdays = items.filter { isBirthday(it) }
@@ -1098,18 +1112,6 @@ class BillActivity : Activity() {
                     if (overdueTotal > 0) " · Overdue ${money(overdueTotal)}" else "",
                 16f, bold = true, color = Theme.onPrimaryContainer(this)))
             body.addView(summary)
-        } else {
-            // 29 Feb handling setting.
-            val febRow = flowRow()
-            febRow.addView(label("29 Feb birthdays in non-leap years:  ", 14f,
-                color = Theme.sub(this)))
-            febRow.addView(chip("28 Feb", feb29Pref(this) == "feb28") {
-                setFeb29Pref("feb28")
-            })
-            febRow.addView(chip("1 Mar", feb29Pref(this) == "mar1") {
-                setFeb29Pref("mar1")
-            })
-            body.addView(febRow)
         }
 
         val filterRow = flowRow()

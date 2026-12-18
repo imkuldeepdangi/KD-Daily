@@ -2,6 +2,7 @@ package com.kuldeep.kddaily
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -19,6 +20,7 @@ import android.view.autofill.AutofillManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import org.json.JSONObject
@@ -39,7 +41,7 @@ class SettingsActivity : Activity() {
     private var updateDownloadUrl: String? = null
     private var updateTag: String? = null
 
-    companion object { const val VERSION_NAME = "2.2.1" }
+    companion object { const val VERSION_NAME = "2.2.2" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,6 +150,66 @@ class SettingsActivity : Activity() {
             contentDescription = title
             setOnClickListener { v -> v.hapticTap(); switch.isChecked = !switch.isChecked }
         }
+
+
+    /** Tool-setting block: icon + title/current value, then choice chips. */
+    private fun <T> choiceBlock(icon: String, category: String, title: String,
+                                value: String, options: List<Pair<T, String>>,
+                                selected: T, onPick: (T) -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+            val head = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(iconChip(icon, category))
+                addView(rowTexts(title, value))
+            }
+            addView(head)
+            val row = flowRow().apply { setPadding(dp(58), dp(4), 0, 0) }
+            options.forEach { (option, text) ->
+                row.addView(chip(text, option == selected) { onPick(option); show() })
+            }
+            addView(row)
+        }
+
+    /** Tool-setting slider; updates in place so dragging is not interrupted. */
+    private fun sliderBlock(icon: String, category: String, title: String,
+                            max: Int, progress: Int, valueText: (Int) -> String,
+                            onChange: (Int) -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+            val texts = rowTexts(title, valueText(progress))
+            val head = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(iconChip(icon, category))
+                addView(texts)
+            }
+            addView(head)
+            addView(SeekBar(this@SettingsActivity).apply {
+                this.max = max
+                this.progress = progress.coerceIn(0, max)
+                contentDescription = title
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                    leftMargin = dp(58); topMargin = dp(2)
+                }
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        onChange(value)
+                        // rowTexts is title + value; refresh only the value line.
+                        (texts.getChildAt(1) as? TextView)?.text = valueText(value)
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            })
+        }
+
+    private fun openToolSettings(activity: Class<*>, section: String) {
+        startWithTransition(Intent(this, activity)
+            .putExtra("settings_section", section))
+    }
 
     private fun divider(): View = View(this).apply {
         setBackgroundColor(Theme.outline(this@SettingsActivity))
@@ -502,6 +564,461 @@ class SettingsActivity : Activity() {
                 edit().remove("recent_tools").apply(); toast("Recent tools cleared"); show()
             })))
         renderSection(home)
+
+        // ================= Tool settings =================
+        // Settings that used to crowd each tool screen now live here, grouped
+        // by tool. Daily actions (add, tick, play, record, calculate) stay on
+        // the tool screens. Complex management screens open from these rows.
+
+        val notesSettings = Section("Notes")
+        val voiceLang = prefs.getString("notes_voice_lang", "auto") ?: "auto"
+        notesSettings.add("notes voice language hindi english auto dictation", choiceBlock(
+            "mic", "Productivity", "Voice note language",
+            when (voiceLang) { "en-IN" -> "English (India)"; "hi-IN" -> "Hindi (India)"; else -> "Auto" },
+            listOf("auto" to "Auto", "en-IN" to "English", "hi-IN" to "Hindi"), voiceLang) {
+            edit().putString("notes_voice_lang", it).apply()
+        })
+        val notesSort = prefs.getString("notes_sort", "updated") ?: "updated"
+        notesSettings.add("notes sort order updated created title pinned", choiceBlock(
+            "notes", "Productivity", "Sort notes",
+            when (notesSort) {
+                "created" -> "Recently created"; "title" -> "Title A-Z"
+                else -> "Recently updated"
+            },
+            listOf("updated" to "Updated", "created" to "Created",
+                "title" to "Title A-Z"), notesSort) {
+            edit().putString("notes_sort", it).apply()
+        })
+        val notesView = prefs.getString("notes_view", "list") ?: "list"
+        notesSettings.add("notes view list grid layout", choiceBlock(
+            "notes", "Productivity", "Notes view",
+            if (notesView == "grid") "Grid" else "List",
+            listOf("list" to "List", "grid" to "Grid"), notesView) {
+            edit().putString("notes_view", it).apply()
+        })
+        val notesTrash = prefs.getInt("notes_trash_days", 30)
+        notesSettings.add("notes trash delete automatically retention days", choiceBlock(
+            "trash", "Productivity", "Empty Notes Trash automatically",
+            if (notesTrash <= 0) "Never" else "After $notesTrash days",
+            listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", 0 to "Never"),
+            notesTrash) { edit().putInt("notes_trash_days", it).apply() })
+        renderSection(notesSettings)
+
+        val secureSettings = Section("Secure Notes")
+        val secureTrash = if (prefs.contains("secure_trash_days"))
+            prefs.getInt("secure_trash_days", 30) else notesTrash
+        secureSettings.add("secure notes trash delete automatically retention days", choiceBlock(
+            "trash", "Security", "Empty Secure Notes Trash automatically",
+            if (secureTrash <= 0) "Never" else "After $secureTrash days",
+            listOf(7 to "7 days", 30 to "30 days", 90 to "90 days", 0 to "Never"),
+            secureTrash) { edit().putInt("secure_trash_days", it).apply() })
+        secureSettings.add("secure notes encrypted export import backup", navRow(
+            "secure", "Security", "Encrypted export / import",
+            "Unlock Secure Notes to export or import") {
+            openToolSettings(SecureNotesActivity::class.java, "backup")
+        })
+        renderSection(secureSettings)
+
+        val taskSettings = Section("Tasks & Habits")
+        val tasksSort = prefs.getString("tasks_sort", "due") ?: "due"
+        taskSettings.add("tasks sort order due priority title newest habits", choiceBlock(
+            "todo", "Productivity", "Sort tasks",
+            when (tasksSort) {
+                "priority" -> "Priority"; "title" -> "Title A-Z"
+                "created" -> "Newest first"; else -> "Due date"
+            },
+            listOf("due" to "Due date", "priority" to "Priority",
+                "title" to "Title A-Z", "created" to "Newest"), tasksSort) {
+            edit().putString("tasks_sort", it).apply()
+        })
+        renderSection(taskSettings)
+
+        val expenseSettings = Section("Expense Tracker")
+        val accountNames = Store.list(this, "expense_accounts")
+            .filter { !it.optBoolean("archived") && !it.optBoolean("hidden") }
+            .map { it.optString("name") }.filter { it.isNotEmpty() }
+            .ifEmpty { listOf("Cash", "Bank", "UPI-Wallet", "Credit Card") }
+        val defaultAccount = prefs.getString("exp_default_account", "Cash") ?: "Cash"
+        expenseSettings.add("expense default account cash bank upi card", choiceBlock(
+            "expense", "Money", "Default account", defaultAccount,
+            accountNames.map { it to it }, defaultAccount) {
+            edit().putString("exp_default_account", it).apply()
+        })
+        val monthStart = prefs.getInt("exp_month_start", 1).coerceIn(1, 28)
+        expenseSettings.add("expense month starts salary day budget period", choiceBlock(
+            "calendar", "Money", "Month starts on day",
+            "Day $monthStart · use your salary day if you like",
+            listOf(1, 5, 10, 15, 20, 25, 28).map { it to "$it" }, monthStart) {
+            edit().putInt("exp_month_start", it).apply()
+        })
+        expenseSettings.add("expense custom month start day salary", navRow(
+            "calendar", "Money", "Custom month-start day",
+            "Day $monthStart · choose any day from 1 to 28") {
+            val field = input("Month-start day (1-28)", number = true)
+                .apply { setText(monthStart.toString()) }
+            AlertDialog.Builder(this)
+                .setTitle("Month starts on day")
+                .setView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(field)
+                })
+                .setPositiveButton("Save") { _, _ ->
+                    val day = field.text.toString().toIntOrNull()
+                    if (day != null && day in 1..28) {
+                        edit().putInt("exp_month_start", day).apply(); show()
+                    } else toast("Month-start day must be 1 to 28")
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        })
+        expenseSettings.add("expense budget alerts notification warning", switchRow(
+            "bell", "Money", "Budget alerts",
+            if (prefs.getBoolean("exp_budget_alerts", true)) "On" else "Off",
+            prefs.getBoolean("exp_budget_alerts", true)) { value ->
+            edit().putBoolean("exp_budget_alerts", value).apply(); show()
+        })
+        expenseSettings.add("expense budget monthly total category limits", navRow(
+            "expense", "Money", "Budget and category limits",
+            "Monthly total and per-category limits") {
+            openToolSettings(ExpenseActivity::class.java, "budget")
+        })
+        expenseSettings.add("expense recurring planned entries repeat", navRow(
+            "calendar", "Money", "Recurring / planned entries",
+            "Add, pause or delete repeating entries") {
+            openToolSettings(ExpenseActivity::class.java, "recurring")
+        })
+        expenseSettings.add("expense categories colours colors rename delete add", navRow(
+            "palette", "Money", "Categories",
+            "Add, rename, colour or delete categories") {
+            openToolSettings(ExpenseActivity::class.java, "categories")
+        })
+        expenseSettings.add("expense accounts opening balance hide archive default add", navRow(
+            "expense", "Money", "Accounts",
+            "Opening balance, hide, archive and add accounts") {
+            openToolSettings(ExpenseActivity::class.java, "accounts")
+        })
+        expenseSettings.add("expense export import csv file", navRow(
+            "download", "Money", "Export / Import (CSV)",
+            "Move entries in or out as a CSV file") {
+            openToolSettings(ExpenseActivity::class.java, "csv")
+        })
+        renderSection(expenseSettings)
+
+        val billSettings = Section("Bill / Birthday Reminder")
+        val feb29 = prefs.getString("birthday_feb29", "feb28") ?: "feb28"
+        billSettings.add("birthday 29 feb leap year february march", navRow(
+            "calendar", "Money", "29 Feb birthdays in non-leap years",
+            if (feb29 == "mar1") "Celebrate on 1 Mar" else "Celebrate on 28 Feb") {
+            openToolSettings(BillActivity::class.java, "feb29")
+        })
+        billSettings.add("bill paid add expense tracker default", switchRow(
+            "bill", "Money", "Add paid bills to Expense",
+            if (prefs.getBoolean("bill_paid_add_expense", true))
+                "On by default when you mark a bill paid" else "Off by default",
+            prefs.getBoolean("bill_paid_add_expense", true)) { value ->
+            edit().putBoolean("bill_paid_add_expense", value).apply(); show()
+        })
+        renderSection(billSettings)
+
+        val timerSettings = Section("Timer / Stopwatch")
+        val alarmStop = TimerAlarm.alarmAutoStopSec(this)
+        timerSettings.add("timer alarm sound stops automatically auto stop", choiceBlock(
+            "timer", "Tools", "Alarm sound stops by itself after",
+            when (alarmStop) { 30 -> "30 seconds"; 0 -> "Until stopped"; else -> "1 minute" },
+            listOf(30 to "30 sec", 60 to "1 min", 0 to "Until stopped"), alarmStop) {
+            TimerAlarm.setAlarmAutoStopSec(this, it)
+        })
+        val pomoBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(4))
+            val head = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(iconChip("timer", "Tools"))
+                addView(rowTexts("Pomodoro",
+                    "Focus ${TimerAlarm.pomoFocusMin(this@SettingsActivity)} min · " +
+                        "break ${TimerAlarm.pomoShortMin(this@SettingsActivity)}/" +
+                        "${TimerAlarm.pomoLongMin(this@SettingsActivity)} min · " +
+                        "${TimerAlarm.pomoCycles(this@SettingsActivity)} cycles"))
+            }
+            addView(head)
+            val fields = LinearLayout(this@SettingsActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(58), dp(4), 0, 0)
+            }
+            val focusIn = input("Focus minutes", number = true)
+                .apply { setText(TimerAlarm.pomoFocusMin(this@SettingsActivity).toString()) }
+            val shortIn = input("Short break minutes", number = true)
+                .apply { setText(TimerAlarm.pomoShortMin(this@SettingsActivity).toString()) }
+            val longIn = input("Long break minutes", number = true)
+                .apply { setText(TimerAlarm.pomoLongMin(this@SettingsActivity).toString()) }
+            val cyclesIn = input("Focus sessions before long break", number = true)
+                .apply { setText(TimerAlarm.pomoCycles(this@SettingsActivity).toString()) }
+            fields.addView(focusIn); fields.addView(shortIn)
+            fields.addView(longIn); fields.addView(cyclesIn)
+            var autoStart = TimerAlarm.pomoAutoStart(this@SettingsActivity)
+            val autoRow = flowRow()
+            fun renderAuto() {
+                autoRow.removeAllViews()
+                autoRow.addView(chip("Auto-start next phase", autoStart) {
+                    autoStart = !autoStart; renderAuto()
+                })
+            }
+            renderAuto()
+            fields.addView(autoRow)
+            fields.addView(btn("Save Pomodoro settings") {
+                TimerAlarm.savePomoSettings(this@SettingsActivity,
+                    focusIn.text.toString().toIntOrNull() ?: 25,
+                    shortIn.text.toString().toIntOrNull() ?: 5,
+                    longIn.text.toString().toIntOrNull() ?: 15,
+                    cyclesIn.text.toString().toIntOrNull() ?: 4,
+                    autoStart)
+                toast("Pomodoro settings saved"); show()
+            })
+            addView(fields)
+        }
+        timerSettings.add("pomodoro focus break cycles auto start settings", pomoBlock)
+        timerSettings.add("stopwatch keep screen on awake", switchRow(
+            "timer", "Tools", "Stopwatch: keep screen on",
+            if (prefs.getBoolean("sw_keep_screen_on", false)) "On" else "Off",
+            prefs.getBoolean("sw_keep_screen_on", false)) { value ->
+            edit().putBoolean("sw_keep_screen_on", value).apply(); show()
+        })
+        timerSettings.add("stopwatch vibrate lap vibration", switchRow(
+            "timer", "Tools", "Stopwatch: vibrate on lap",
+            if (prefs.getBoolean("sw_lap_vibrate", false)) "On" else "Off",
+            prefs.getBoolean("sw_lap_vibrate", false)) { value ->
+            edit().putBoolean("sw_lap_vibrate", value).apply(); show()
+        })
+        timerSettings.add("timer my presets save delete custom", navRow(
+            "timer", "Tools", "My presets",
+            "Save or delete your own timer presets") {
+            openToolSettings(TimerActivity::class.java, "presets")
+        })
+        renderSection(timerSettings)
+
+        val vaultSettings = Section("Password Wallet")
+        val vaultSortRecent = prefs.getBoolean("vault_sort_recent", false)
+        vaultSettings.add("password wallet sort recent name order", choiceBlock(
+            "vault", "Security", "Sort saved passwords",
+            if (vaultSortRecent) "Recently updated" else "Name, favourites first",
+            listOf(false to "Name", true to "Recent"), vaultSortRecent) {
+            edit().putBoolean("vault_sort_recent", it).apply()
+        })
+        val autoLock = Security.autoLockMinutes(this)
+        vaultSettings.add("password wallet auto lock security timeout", choiceBlock(
+            "shield", "Security", "Auto-lock Wallet",
+            when (autoLock) {
+                0 -> "Immediately"; -1 -> "Never"; 1 -> "After 1 minute"
+                else -> "After $autoLock minutes"
+            },
+            listOf(0 to "Immediately", 1 to "1 min", 5 to "5 min",
+                15 to "15 min", 30 to "30 min", -1 to "Never"), autoLock) {
+            Security.setAutoLockMinutes(this, it)
+        })
+        val clipClear = Security.clipClearSeconds(this)
+        vaultSettings.add("password clipboard clear copied security", choiceBlock(
+            "shield", "Security", "Clear copied passwords",
+            if (clipClear <= 0) "Never" else "After $clipClear seconds",
+            listOf(15 to "15 sec", 30 to "30 sec", 60 to "60 sec", 0 to "Never"),
+            clipClear) { Security.setClipClearSeconds(this, it) })
+        vaultSettings.add("password wallet health weak reused old check", navRow(
+            "shield", "Security", "Vault health",
+            "Unlock Wallet to check weak or reused passwords") {
+            openToolSettings(VaultActivity::class.java, "health")
+        })
+        vaultSettings.add("password wallet encrypted backup export import", navRow(
+            "vault", "Security", "Encrypted backup",
+            "Unlock Wallet to export or import a backup") {
+            openToolSettings(VaultActivity::class.java, "backup")
+        })
+        vaultSettings.add("password wallet never ask save autofill list", navRow(
+            "vault", "Security", "Never ask to save",
+            "Websites/apps where auto-fill will not offer to save") {
+            openToolSettings(VaultActivity::class.java, "never_save")
+        })
+        renderSection(vaultSettings)
+
+        val voiceSettings = Section("Voice Recording")
+        val voiceBitrate = prefs.getInt("voice_bitrate", 128000)
+        voiceSettings.add("voice recording quality bitrate kbps", choiceBlock(
+            "recorder", "Recording", "Recording quality",
+            when (voiceBitrate) {
+                64000 -> "Voice · 64 kbps"; 256000 -> "High · 256 kbps"
+                else -> "Balanced · 128 kbps"
+            },
+            listOf(64000 to "Voice 64 kbps", 128000 to "Balanced 128 kbps",
+                256000 to "High 256 kbps"), voiceBitrate) {
+            edit().putInt("voice_bitrate", it).apply()
+        })
+        val voiceChannels = prefs.getInt("voice_channels", 1)
+        voiceSettings.add("voice recording mono stereo channels", choiceBlock(
+            "recorder", "Recording", "Channels",
+            if (voiceChannels == 2) "Stereo" else "Mono",
+            listOf(1 to "Mono", 2 to "Stereo"), voiceChannels) {
+            edit().putInt("voice_channels", it).apply()
+        })
+        val voiceSort = prefs.getString("voice_sort", "Date") ?: "Date"
+        voiceSettings.add("voice recordings sort date name duration size", choiceBlock(
+            "recorder", "Recording", "Sort recordings", "By ${voiceSort.lowercase()}",
+            listOf("Date", "Name", "Duration", "Size").map { it to it }, voiceSort) {
+            edit().putString("voice_sort", it).apply()
+        })
+        renderSection(voiceSettings)
+
+        val screenSettings = Section("Screen Recording")
+        val scrMode = ScreenRecPrefs.mode(this)
+        screenSettings.add("screen recording audio mode internal mic microphone both", choiceBlock(
+            "screen", "Recording", "Audio",
+            when (scrMode) {
+                ScreenAudioMode.BOTH -> "Internal + Mic"
+                ScreenAudioMode.INTERNAL -> "Internal only"
+                ScreenAudioMode.MIC -> "Microphone only"
+                ScreenAudioMode.NONE -> "No audio"
+            } + if (Build.VERSION.SDK_INT < 29)
+                " · internal audio needs Android 10+" else "",
+            listOf(ScreenAudioMode.BOTH to "Internal + Mic",
+                ScreenAudioMode.INTERNAL to "Internal only",
+                ScreenAudioMode.MIC to "Microphone only",
+                ScreenAudioMode.NONE to "No audio"), scrMode) {
+            if ((it == ScreenAudioMode.BOTH || it == ScreenAudioMode.INTERNAL) &&
+                Build.VERSION.SDK_INT < 29) {
+                toast("Internal audio needs Android 10 or newer")
+            } else ScreenRecPrefs.setMode(this, it)
+        })
+        screenSettings.add("screen recording microphone volume mic level", sliderBlock(
+            "mic", "Recording", "Microphone volume", 150,
+            ScreenRecPrefs.micVol(this), { "$it%" }) {
+            ScreenRecPrefs.setMicVol(this, it)
+        })
+        screenSettings.add("screen recording internal volume phone sound level", sliderBlock(
+            "screen", "Recording", "Internal volume", 150,
+            ScreenRecPrefs.internalVol(this), { "$it%" }) {
+            ScreenRecPrefs.setInternalVol(this, it)
+        })
+        screenSettings.add("screen recording echo reduction speaker headphones", switchRow(
+            "screen", "Recording", "Echo reduction",
+            if (ScreenRecPrefs.echoReduction(this)) "On" else "Off",
+            ScreenRecPrefs.echoReduction(this)) { value ->
+            ScreenRecPrefs.setEchoReduction(this, value); show()
+        })
+        screenSettings.add("screen recording countdown three second delay", switchRow(
+            "timer", "Recording", "3-second countdown",
+            if (ScreenRecPrefs.countdown(this)) "On" else "Off",
+            ScreenRecPrefs.countdown(this)) { value ->
+            ScreenRecPrefs.setCountdown(this, value); show()
+        })
+        val scrQuality = ScreenRecPrefs.qualityIndex(this)
+        screenSettings.add("screen recording quality resolution fps size", choiceBlock(
+            "screen", "Recording", "Video quality",
+            SCREEN_QUALITIES[scrQuality].let { q ->
+                val mb = (q.bitrate + ScreenRecPrefs.audioBitrate(this)) *
+                    60.0 / 8.0 / 1_000_000.0
+                "${q.name} · ${q.longEdge}p · ${q.fps}fps · ${"%.0f".format(mb)} MB/min"
+            },
+            SCREEN_QUALITIES.mapIndexed { index, q ->
+                index to "${q.name} · ${q.longEdge}p · ${q.fps}fps"
+            }, scrQuality) { ScreenRecPrefs.setQualityIndex(this, it) })
+        val scrAudioBitrate = ScreenRecPrefs.audioBitrate(this)
+        screenSettings.add("screen recording audio quality bitrate kbps", choiceBlock(
+            "screen", "Recording", "Audio quality", "${scrAudioBitrate / 1000} kbps",
+            listOf(96_000 to "96 kbps", 128_000 to "128 kbps",
+                192_000 to "192 kbps"), scrAudioBitrate) {
+            ScreenRecPrefs.setAudioBitrate(this, it)
+        })
+        screenSettings.add("screen recording blocked internal audio echo limits help", navRow(
+            "info", "Recording", "Good to know",
+            "Some apps block internal audio; calls and alarms are not captured. " +
+                "On speaker, sound can echo into the mic — headphones are the reliable fix."))
+        renderSection(screenSettings)
+
+        val levelSettings = Section("Level")
+        val levelTolerance = prefs.getString("level_tolerance", "1.0")
+            ?.toDoubleOrNull() ?: 1.0
+        levelSettings.add("level tolerance green vibration angle", choiceBlock(
+            "level", "Tools", "Tolerance",
+            "Green + vibration within $levelTolerance°",
+            listOf(0.5 to "0.5°", 1.0 to "1.0°", 2.0 to "2.0°"), levelTolerance) {
+            edit().putString("level_tolerance", it.toString()).apply()
+        })
+        val levelUnit = prefs.getString("level_unit", "deg") ?: "deg"
+        levelSettings.add("level unit degrees percent mm metre", choiceBlock(
+            "level", "Tools", "Unit",
+            when (levelUnit) {
+                "pct" -> "Percent %"; "mmm" -> "mm per metre"; else -> "Degrees °"
+            },
+            listOf("deg" to "Degrees °", "pct" to "Percent %",
+                "mmm" to "mm per metre"), levelUnit) {
+            edit().putString("level_unit", it).apply()
+        })
+        levelSettings.add("level smoothing steady reading slider", sliderBlock(
+            "level", "Tools", "Smoothing", 95,
+            prefs.getInt("level_smoothing", 70), { "$it%" }) {
+            edit().putInt("level_smoothing", it).apply()
+        })
+        levelSettings.add("level keep screen on awake", switchRow(
+            "level", "Tools", "Keep screen on",
+            if (prefs.getBoolean("level_keep_on", true)) "On" else "Off",
+            prefs.getBoolean("level_keep_on", true)) { value ->
+            edit().putBoolean("level_keep_on", value).apply(); show()
+        })
+        renderSection(levelSettings)
+
+        val rulerSettings = Section("Ruler")
+        val rulerUnit = prefs.getString("ruler_unit", "cm") ?: "cm"
+        rulerSettings.add("ruler unit mm cm inch fraction", choiceBlock(
+            "ruler", "Tools", "Unit",
+            when (rulerUnit) {
+                "mm" -> "Millimetres"; "in" -> "Inches"
+                "frac" -> "Inch fractions"; else -> "Centimetres"
+            },
+            listOf("mm" to "mm", "cm" to "cm", "in" to "inch",
+                "frac" to "inch fraction"), rulerUnit) {
+            edit().putString("ruler_unit", it).apply()
+        })
+        rulerSettings.add("ruler calibration card accurate", navRow(
+            "ruler", "Tools", "Calibration",
+            if (prefs.getBoolean("ruler_calibrated", false))
+                "Calibrated · calibrate again on the Ruler screen with a card"
+            else "Not calibrated · use a card on the Ruler screen") {
+            openToolSettings(RulerActivity::class.java, "calibration")
+        })
+        renderSection(rulerSettings)
+
+        val speedSettings = Section("Speedometer")
+        val speedUnit = prefs.getString("speed_unit", "kmh") ?: "kmh"
+        speedSettings.add("speedometer unit kmh mph speed", choiceBlock(
+            "speed", "Tools", "Speed unit",
+            if (speedUnit == "mph") "mph" else "km/h",
+            listOf("kmh" to "km/h", "mph" to "mph"), speedUnit) {
+            edit().putString("speed_unit", it).apply()
+        })
+        speedSettings.add("speedometer hud mirror windshield reflection", switchRow(
+            "speed", "Tools", "HUD mirror",
+            if (prefs.getBoolean("speed_hud", false)) "On" else "Off",
+            prefs.getBoolean("speed_hud", false)) { value ->
+            edit().putBoolean("speed_hud", value).apply(); show()
+        })
+        val speedLimit = prefs.getInt("speed_limit", 0)
+        speedSettings.add("speedometer overspeed alert limit warning", choiceBlock(
+            "speed", "Tools", "Overspeed alert limit",
+            if (speedLimit <= 0) "Off" else "$speedLimit km/h",
+            listOf(0, 40, 60, 80, 100, 120).map {
+                it to if (it == 0) "Off" else "$it"
+            }, speedLimit) { edit().putInt("speed_limit", it).apply() })
+        speedSettings.add("speedometer smoothing gps steady slider", sliderBlock(
+            "speed", "Tools", "Smoothing", 90,
+            prefs.getInt("speed_smoothing", 40), { "$it%" }) {
+            edit().putInt("speed_smoothing", it).apply()
+        })
+        speedSettings.add("speedometer keep screen on awake", switchRow(
+            "speed", "Tools", "Keep screen on",
+            if (prefs.getBoolean("speed_keep_on", true)) "On" else "Off",
+            prefs.getBoolean("speed_keep_on", true)) { value ->
+            edit().putBoolean("speed_keep_on", value).apply(); show()
+        })
+        renderSection(speedSettings)
+
 
         // ================= Notifications & Vibration =================
         val notif = Section("Notifications & Vibration")
